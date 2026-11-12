@@ -1,0 +1,14 @@
+# Validation performed
+
+TypeScript strict check and all eleven automated tests passed, including the single-command update and optional post-save verification.
+
+- Baseline-only writes, idempotent resume, rollback direction and drift rejection.
+- Exact subject/body hashes including significant whitespace.
+- Single-command update backs up before writing; backup failure or concurrent edit prevents writing; already-current content is backed up and skipped. Update defaults to skipping post-save reads and supports explicit verification.
+- Deployment skips persisted readback only when explicitly requested; the default still checks and rejects mismatches. Unknown flags and use of the skip flag outside deploy are rejected.
+- Exclusive backups preserve original recovery data.
+- Login/read-only calibration allowed before validation; deployment stays blocked.
+- Direct routes accept only the configured store and reject encoded/traversal/query variants.
+- A real local CodeMirror fixture with 4,000 lines verifies offscreen content, Unicode, trailing blank lines, direct editor navigation, full replacement, save/reload and rollback. It also checks failed readback never saves, wrong identity blocks writes, and unhandled copy events fail closed. The heading is inside an open shadow root.
+
+All fixture requests are intercepted locally. No Shopify stores were accessed or modified. Live SSO/MFA, actual Shopify editor events, Save-bar completion and rendered emails still require pilot validation. See CALIBRATION.md.

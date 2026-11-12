@@ -1,0 +1,2563 @@
+{%- comment -%}
+  FP3-1663: follett_giftcards also holds gift cards PURCHASED on the order (source "customer").
+  Only entries with another source (financial aid / campus card tenders) should render the
+  tender rows and the tax-exempt note. has_fa_tender is true when at least one such entry exists.
+  FP3-1701: a Financial Aid card the buyer removed at checkout stays in the attribute with
+  "fundsInvalidated":true. It paid nothing, so it never counts as a tender.
+{%- endcomment -%}
+{%- assign has_fa_tender = false -%}
+{%- assign fgc_raw = order.attributes.follett_giftcards | strip -%}
+{%- if fgc_raw != blank -%}
+  {%- assign fgc_entries = fgc_raw | replace: '&quot;', '"' | strip | remove_first: '[' | remove_last: ']' | strip | split: '},{' -%}
+  {%- for fgc_entry in fgc_entries -%}
+    {%- unless fgc_entry contains '"source":"customer"' or fgc_entry contains '"fundsInvalidated":true' -%}{%- assign has_fa_tender = true -%}{%- endunless -%}
+  {%- endfor -%}
+{%- endif -%}
+{% assign delivery_method_types = delivery_agreements | map: 'delivery_method_type' | uniq %}
+{% if delivery_method_types.size > 1 %}
+  {% assign has_split_cart = true %}
+{% else %}
+  {% assign has_split_cart = false %}
+{% endif %}
+
+{% capture email_title %}
+  {% if has_pending_payment %}
+    Thank you for your order!
+  {% else %}
+    Thank you for your purchase!
+  {% endif %}
+{% endcapture %}
+{% capture email_body %}
+  {% if has_pending_payment %}
+    {% if buyer_action_required %}
+      You'll get a confirmation email after completing your payment.
+    {% else %}
+      Your payment is being processed. You'll get an email when your order is confirmed.
+    {% endif %}
+  {% else %}
+    {% if requires_shipping %}
+    {% case delivery_method %}
+        {% when 'pick-up' %}
+          You'll receive an email when your order is ready for pickup.
+        {% when 'local' %}
+          Hi {{ customer.first_name }}, we're getting your order ready for delivery.
+        {% else %}
+          We're getting your order ready to be shipped. We will notify you when it has been sent.
+      {% endcase %}
+        {% if delivery_instructions != blank  %}
+          <p><b>Delivery information:</b> {{ delivery_instructions }}</p>
+        {% endif %}
+       {% if consolidated_estimated_delivery_time %}
+        {% if has_multiple_delivery_methods %}
+          <h3 class="estimated_delivery__title">Estimated delivery</h3>
+          <p>{{ consolidated_estimated_delivery_time }}</p>
+        {% elsif delivery_method == 'pick-up' %}
+
+        {% else %}
+          <p>
+            Estimated delivery <b>{{ consolidated_estimated_delivery_time }}</b>
+          </p>
+        {% endif %}
+       {% endif %}
+    {% endif %}
+  {% endif %}
+  {% assign gift_card_line_items = line_items | where: "gift_card" %}
+  {% assign found_gift_card_with_recipient_email = false %}
+  {% for line_item in gift_card_line_items %}
+    {% if line_item.properties["__shopify_send_gift_card_to_recipient"] and line_item.properties["Recipient email"] %}
+      {% assign found_gift_card_with_recipient_email = true %}
+      {% break %}
+    {% endif %}
+  {% endfor %}
+  {% if found_gift_card_with_recipient_email %}
+    <p>Your gift card recipient will receive an email with their gift card code.</p>
+  {% elsif gift_card_line_items.first %}
+    <p>You'll receive separate emails for any gift cards.</p>
+  {% endif %}
+{% endcapture %}
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+  <title>{{ email_title }}</title>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width">
+  <link rel="stylesheet" type="text/css" href="/assets/notifications/styles.css">
+  <style>
+    .button__cell { background: {{ shop.email_accent_color }}; }
+    a, a:hover, a:active, a:visited { color: {{ shop.email_accent_color }}; }
+
+    /* FM-6593 - banner ad responsive swap */
+    @media only screen and (max-width: 600px) {
+      .ad-banner__desktop { display: none !important; max-height: 0 !important; overflow: hidden !important; }
+      .ad-banner__mobile  { display: block !important; max-height: none !important; overflow: visible !important; }
+    }
+  </style>
+</head>
+
+  <body>
+    <table class="body">
+      <tr>
+        <td>
+          <table class="header row">
+  <tr>
+    <td class="header__cell">
+      <center>
+
+        <table class="container">
+          <tr>
+            <td>
+
+              <table class="row">
+                <tr>
+                  <td class="shop-name__cell">
+                    {%- if shop.email_logo_url %}
+                      <img src="{{shop.email_logo_url}}" alt="{{ shop.name }}" width="{{ shop.email_logo_width }}">
+                    {%- else %}
+                      <h1 class="shop-name__text">
+                        <a href="{{shop.url}}">{{ shop.name }}</a>
+                      </h1>
+                    {%- endif %}
+                  </td>
+
+                    <td>
+                      <table class="order-po-number__container">
+                        <tr>
+                          <td class="order-number__cell">
+                            <span class="order-number__text">
+                              Order {{ order_name }}
+                            </span>
+                          </td>
+                        </tr>
+                        {%- if po_number %}
+                            <tr>
+                              <td class="po-number__cell">
+                                <span class="po-number__text">
+                                  PO number #{{ po_number }}
+                                </span>
+                              </td>
+                            </tr>
+                        {%- endif %}
+                      </table>
+                    </td>
+                </tr>
+              </table>
+
+            </td>
+          </tr>
+        </table>
+
+      </center>
+    </td>
+  </tr>
+</table>
+
+<table class="row content">
+  <tr>
+    <td class="content__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td>
+
+            <h2>{{ email_title }}</h2>
+            <p>{{ email_body }}</p>
+            {% assign transaction_count = transactions | size %}
+  {% if transaction_count > 0 %}
+    {% for transaction in transactions %}
+      {% if transaction.show_buyer_pending_payment_instructions? %}
+        <p> {{transaction.buyer_pending_payment_notice}} </p>
+        <p>
+        <table class="row">
+          <tr>
+            {% for instruction in transaction.buyer_pending_payment_instructions %}
+              <td>{{ instruction.header }}</td>
+            {% endfor %}
+            <td>Amount</td>
+          </tr>
+          <tr>
+            {% for instruction in transaction.buyer_pending_payment_instructions %}
+              <td>{{ instruction.value }}</td>
+            {% endfor %}
+            <td>{{transaction.amount | money}}</td>
+          </tr>
+        </table>
+        </p>
+      {% endif %}
+    {% endfor%}
+  {% endif %}
+
+  {% if order_status_url %}
+
+              <table class="row actions">
+  <tr>
+    <td class="empty-line">&nbsp;</td>
+  </tr>
+  <tr>
+    <td class="actions__cell">
+      <table class="button main-action-cell">
+        <tr>
+          <td class="button__cell"><a href="{{ order_status_url }}" class="button__text">View your order</a></td>
+        </tr>
+      </table>
+      {% if shop.url %}
+    <table class="link secondary-action-cell">
+      <tr>
+        <td class="link__cell">or <a href="{{ shop.url }}">Visit our store</a></td>
+      </tr>
+    </table>
+{% endif %}
+
+    </td>
+  </tr>
+</table>
+
+            {% else %}
+              {% if shop.url %}
+    <table class="row actions">
+      <tr>
+        <td class="actions__cell">
+          <table class="button main-action-cell">
+            <tr>
+              <td class="button__cell"><a href="{{ shop.url }}" class="button__text">Visit our store</a></td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+{% endif %}
+
+            {% endif %}
+
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+
+<!-- BEGIN DSV SOFTWARE ACCESS INFORMATION BLOCK -->
+
+{% comment %}
+  Compare .value explicitly.
+
+  The previous condition tested the metafield OBJECTS themselves --
+  "product.metafields.fulfillment.dsv_flag and product.metafields.custom.esd_flag"
+  with no .value on either side.
+  A metafield object is truthy whenever it EXISTS, regardless of its value, and
+  roughly 1,500 physical products in this store carry esd_flag = false /
+  dsv_flag = false. That condition matched 1,523 products when only 14 should
+  have matched -- 517 Books, 208 T-Shirts, 19 Blankets, teddy bears and so on
+  were all being told their purchase was a non-returnable Electronic Software
+  Download.
+
+  dsv_flag is also dropped: it is a fulfillment route, not a digital indicator.
+  Physical textbooks carry it (QA Essen Plant Pathology is requires_shipping =
+  true with dsv_flag = true), and genuine ESDs lack it (OFFICE 365 UNIVERSITY
+  ESD and CIVILIZATION V ESD have esd_flag = true and no dsv_flag at all).
+  esd_flag alone selects exactly the 20 ESD products.
+{% endcomment %}
+
+{% assign is_esd_dsv_order = false %}
+{% for line_item in order.line_items %}
+  {% if line_item.variant.metafields.custom.esd_flag.value == true or line_item.product.metafields.custom.esd_flag.value == true %}
+    {% assign is_esd_dsv_order = true %}
+  {% endif %}
+{% endfor %}
+
+{% if is_esd_dsv_order %}
+  <table class="row section">
+    <tr>
+      <td class="section__cell">
+        <center>
+          <table class="container">
+            <tr>
+              <td>
+                <p>
+                  <strong>SOFTWARE ACCESS INFORMATION:</strong>&nbsp; You will receive a separate email with
+                  instructions for accessing your purchase. Purchase of this item, an Electronic Software Download, is
+                  final and non-returnable.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </center>
+      </td>
+    </tr>
+  </table>
+{% endif %}
+
+<!-- END DSV SOFTWARE ACCESS INFORMATION BLOCK -->
+
+{% unless showDigital_credentials %}
+<table class="row section">
+  <tr>
+    <td class="section__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td>
+              <h3>Order summary</h3>
+            </td>
+          </tr>
+        </table>
+        <table class="container">
+          <tr>
+            <td>
+
+            {% if has_split_cart %}
+
+<table class="row">
+  {% for line in subtotal_line_items %}
+    {% unless line.delivery_agreement %}
+        {% if line.groups.size == 0 %}
+          {% assign legacy_separator = true %}
+
+<tr class="order-list__item">
+  <td class="order-list__item__cell">
+    <table>
+        {% assign expand_bundles = false %}
+
+      {% if expand_bundles and line.bundle_parent? %}
+        <td class="order-list__parent-image-cell">
+          {% if line.image %}
+            <img src="{{ line | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+        </td>
+      {% else %}
+        <td class="order-list__image-cell">
+          {% if line.image %}
+            <img src="{{ line | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+        </td>
+      {% endif %}
+      <td class="order-list__product-description-cell">
+        {% if line.product.title %}
+          {% assign line_title = line.product.title %}
+        {% else %}
+          {% assign line_title = line.title %}
+        {% endif %}
+
+        {% if line.quantity < line.quantity %}
+          {% capture line_display %}
+            {{ line.quantity }} of {{ line.quantity }}
+          {% endcapture %}
+        {% else %}
+          {% assign line_display = line.quantity %}
+        {% endif %}
+
+        <span class="order-list__item-title">{{ line_title }}&nbsp;&times;&nbsp;{{ line_display }}</span><br/>
+
+        {% for property in line.properties %}
+
+          {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+          {{ property[0] }}: {{ property[1] }} <br/>
+          {% endif %}
+        {% endfor %}
+
+        {% if line.variant.title != 'Default Title' and line.bundle_parent? == false %}
+          <span class="order-list__item-variant">{{ line.variant.title }}</span><br/>
+        {% elsif line.variant.title != 'Default Title' and line.bundle_parent? and expand_bundles == false %}
+          <span class="order-list__item-variant">{{ line.variant.title }}</span><br/>
+        {% endif %}
+
+        {% for property in line.properties %}
+          {% if property[0] contains "Degree" %}
+             <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+          {% endif %}
+        {% endfor %}
+
+        {% if expand_bundles %}
+          {% for component in line.bundle_components %}
+            <table>
+              <tr class="order-list__item">
+                <td class="order-list__bundle-item">
+                  <table>
+                    <td class="order-list__image-cell">
+                      {% if component.image %}
+                        <img src="{{ component | img_url: 'compact_cropped' }}" align="left" width="40" height="40" class="order-list__product-image small"/>
+                      {% else %}
+                        <div class="order-list__no-image-cell small">
+                          <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="40" height="40" class="order-list__no-product-image small"/>
+                        </div>
+                      {% endif %}
+                    </td>
+
+                    <td class="order-list__product-description-cell">
+                      {% if component.product.title %}
+                        {% assign component_title = component.product.title %}
+                      {% else %}
+                        {% assign component_title = component.title %}
+                      {% endif %}
+
+                      {% assign component_display = component.quantity %}
+
+                      <span class="order-list__item-title">{{ component_display }}&nbsp;&times;&nbsp;{{ component_title }}</span><br>
+
+                      {% for property in line.properties %}
+
+                        {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+                        {{ property[0] }}: {{ property[1] }} <br/>
+                        {% endif %}
+                      {% endfor %}
+
+                      {% if component.variant.title != 'Default Title'%}
+                        <span class="order-list__item-variant">{{ component.variant.title }}</span>
+                      {% endif %}
+
+                      {% for property in line.properties %}
+                        {% if property[0] contains "Degree" %}
+                           <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+                        {% endif %}
+                      {% endfor %}
+                    </td>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          {% endfor %}
+        {% else %}
+          {% for group in line.groups %}
+            <span class="order-list__item-variant">Part of: {{ group.display_title }}</span><br/>
+          {% endfor %}
+        {% endif %}
+
+          {% if line.gift_card and line.properties["__shopify_send_gift_card_to_recipient"] %}
+            {% for property in line.properties %}
+  {% assign property_first_char = property.first | slice: 0 %}
+  {% if property.last != blank and property_first_char != '_' %}
+    <div class="order-list__item-property">
+      <dt>{{ property.first }}:</dt>
+      <dd>
+      {% if property.last contains '/uploads/' %}
+        <a href="{{ property.last }}" class="link" target="_blank">
+        {{ property.last | split: '/' | last }}
+        </a>
+      {% else %}
+        {{ property.last }}
+      {% endif %}
+      </dd>
+    </div>
+  {% endif %}
+{% endfor %}
+
+          {% endif %}
+
+        {% if line.selling_plan_allocation %}
+          <span class="order-list__item-variant">{{ line.selling_plan_allocation.selling_plan.name }}</span><br/>
+        {% endif %}
+
+        {% if line.refunded_quantity > 0 %}
+          <span class="order-list__item-refunded">Refunded</span>
+        {% endif %}
+
+        {% if line.discount_allocations %}
+          {% for discount_allocation in line.discount_allocations %}
+            {% if discount_allocation.discount_application.target_selection != 'all' %}
+            <p>
+              <span class="order-list__item-discount-allocation">
+                <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+                <span>
+                  {{ discount_allocation.discount_application.title | upcase }}
+                  (-{{ discount_allocation.amount | money }})
+                </span>
+              </span>
+            </p>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </td>
+        {% if expand_bundles and line.bundle_parent? %}
+          <td class="order-list__parent-price-cell">
+        {% else %}
+          <td class="order-list__price-cell">
+        {% endif %}
+        {% if line.original_line_price != line.final_line_price %}
+          <del class="order-list__item-original-price">{{ line.original_line_price | money }}</del>
+        {% endif %}
+          <p class="order-list__item-price">
+            {% if line.final_line_price > 0 %}
+              {{ line.final_line_price | money }}
+            {% else %}
+              Free
+            {% endif %}
+          </p>
+        </td>
+    </table>
+  </td>
+</tr>
+
+        {% endif %}
+    {% endunless %}
+  {% endfor %}
+
+    {% for line_item_group in line_item_groups %}
+      {% unless line_item_group.components.first.delivery_agreement %}
+        {% assign legacy_separator = true %}
+
+{% assign final_line_price = 0 %}
+{% assign original_line_price = 0 %}
+{% assign discount_keys_str = "" %}
+
+{% for component in line_item_group.components %}
+  {% assign final_line_price = final_line_price | plus: component.final_line_price %}
+  {% assign original_line_price = original_line_price | plus: component.original_line_price %}
+
+  {% for da in component.discount_allocations %}
+    {% if da.discount_application.target_selection != 'all' %}
+      {% assign discount_key = da.discount_application.title | append: da.discount_application.type %}
+      {% assign discount_keys_str = discount_keys_str | append: discount_key | append: "," %}
+    {% endif %}
+  {% endfor %}
+{% endfor %}
+
+{% assign discount_keys = discount_keys_str | split: "," | uniq %}
+
+<tr class="order-list__item">
+  <td class="order-list__item__cell">
+    <table>
+        <td class="order-list__parent-image-cell">
+          {% if line_item_group.image %}
+            <img src="{{ line_item_group | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+      </td>
+      <td class="order-list__product-description-cell">
+        <span class="order-list__item-title">{{ line_item_group.title }}&nbsp;&times;&nbsp;{{ line_item_group.quantity }}</span><br/>
+
+        {% for property in line.properties %}
+
+          {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+            {{ property[0] }}: {{ property[1] }} <br/>
+          {% endif %}
+        {% endfor %}
+
+        {% for discount_key in discount_keys %}
+          {% assign discount_amount = 0 %}
+
+          {% for component in line_item_group.components %}
+            {% for da in component.discount_allocations %}
+              {% assign key = da.discount_application.title | append: da.discount_application.type %}
+              {% if da.discount_application.target_selection != 'all' and key == discount_key %}
+                {% assign discount_amount = discount_amount | plus: da.amount %}
+                {% assign discount_title = da.discount_application.title %}
+              {% endif %}
+            {% endfor %}
+          {% endfor %}
+
+          <p>
+            <span class="order-list__item-discount-allocation">
+              <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+              <span>
+                {{ discount_title | upcase }}
+                (-{{ discount_amount | money }})
+              </span>
+            </span>
+          </p>
+        {% endfor %}
+
+        {% for component in line_item_group.components %}
+          <table>
+            <tr class="order-list__item">
+              <td class="order-list__bundle-item">
+                <table>
+                  <td class="order-list__image-cell">
+                    {% if component.image %}
+                      <img src="{{ component | img_url: 'compact_cropped' }}" align="left" width="40" height="40" class="order-list__product-image"/>
+                    {% else %}
+                      <div class="order-list__no-image-cell small">
+                        <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="40" height="40" class="order-list__no-product-image small"/>
+                      </div>
+                    {% endif %}
+                  </td>
+
+                  <td class="order-list__product-description-cell">
+                    {% if component.product.title %}
+                      {% assign component_title = component.product.title %}
+                    {% else %}
+                      {% assign component_title = component.title %}
+                    {% endif %}
+
+                    <span class="order-list__item-title component">{{ component.quantity }}&nbsp;&times;&nbsp;{{ component_title }}</span><br>
+
+                    {% for property in line.properties %}
+
+                      {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+                      {{ property[0] }}: {{ property[1] }} <br/>
+                      {% endif %}
+                    {% endfor %}
+
+                    {% if component.variant.title != 'Default Title'%}
+                      <span class="order-list__item-variant">{{ component.variant.title }}</span>
+                    {% endif %}
+
+                    {% for property in line.properties %}
+                        {% if property[0] contains "Degree" %}
+                           <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+                        {% endif %}
+                      {% endfor %}
+                  </td>
+                </table>
+              </td>
+            </tr>
+          </table>
+        {% endfor %}
+      </td>
+
+          <td class="order-list__parent-price-cell">
+        {% if original_line_price != final_line_price %}
+          <del class="order-list__item-original-price">{{ original_line_price | money }}</del>
+        {% endif %}
+          <p class="order-list__item-price">
+            {% if final_line_price > 0 %}
+              {{ final_line_price | money }}
+
+            {% else %}
+              Free
+            {% endif %}
+          </p>
+        </td>
+    </table>
+  </td>
+</tr>
+      {% endunless %}
+    {% endfor %}
+</table>
+
+{% if legacy_separator %}
+  <hr class="order-list__delivery-method-type-separator">
+{% endif %}
+
+{% for delivery_agreement in delivery_agreements %}
+  {% if delivery_agreement.line_items != blank %}
+
+    {% assign renderThisDeliveryMethod = true %}
+
+    {% assign methodItemsQt = delivery_agreement.line_items | size %}
+    {% if delivery_agreement.delivery_method_name == 'Shipping not required' and methodItemsQt == 1 %}
+      {% for line in delivery_agreement.line_items %}
+        {% if line.product.title == 'Rental Collateral' %}
+          {% assign renderThisDeliveryMethod = false %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+
+    {% if renderThisDeliveryMethod == false %}
+      {% continue %}
+    {% endif%}
+
+    {% if delivery_agreements.size > 1 %}
+      <h4 class="order-list__delivery-method-type">
+        {{ delivery_agreement.delivery_method_name }}  items
+      </h4>
+    {% endif %}
+
+    <table class="row">
+      {% for line in delivery_agreement.line_items %}
+        {% if line.product.title == "Rental Collateral" or line.product.title == "Digital Delivery Fee" %}
+          {% continue %}
+        {% endif %}
+          {% if line.groups.size == 0 %}
+<tr class="order-list__item">
+  <td class="order-list__item__cell">
+    <table>
+        {% assign expand_bundles = false %}
+
+      {% if expand_bundles and line.bundle_parent? %}
+        <td class="order-list__parent-image-cell">
+          {% if line.image %}
+            <img src="{{ line | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+        </td>
+      {% else %}
+        <td class="order-list__image-cell">
+          {% if line.image %}
+            <img src="{{ line | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+        </td>
+      {% endif %}
+      <td class="order-list__product-description-cell">
+        {% if line.product.title %}
+          {% assign line_title = line.product.title %}
+        {% else %}
+          {% assign line_title = line.title %}
+        {% endif %}
+
+        {% if line.quantity < line.quantity %}
+          {% capture line_display %}
+            {{ line.quantity }} of {{ line.quantity }}
+          {% endcapture %}
+        {% else %}
+          {% assign line_display = line.quantity %}
+        {% endif %}
+
+        <span class="order-list__item-title">{{ line_title }}&nbsp;&times;&nbsp;{{ line_display }}</span><br/>
+
+          {% for property in line.properties %}
+
+            {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+            {{ property[0] }}: {{ property[1] }} <br/>
+            {% endif %}
+          {% endfor %}
+
+        {% if line.variant.title != 'Default Title' and line.bundle_parent? == false %}
+          <span class="order-list__item-variant">{{ line.variant.title }}</span><br/>
+        {% elsif line.variant.title != 'Default Title' and line.bundle_parent? and expand_bundles == false %}
+          <span class="order-list__item-variant">{{ line.variant.title }}</span><br/>
+        {% endif %}
+
+          {% for property in line.properties %}
+            {% if property[0] contains "Degree" %}
+               <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+            {% endif %}
+          {% endfor %}
+
+        {% if expand_bundles %}
+          {% for component in line.bundle_components %}
+            <table>
+              <tr class="order-list__item">
+                <td class="order-list__bundle-item">
+                  <table>
+                    <td class="order-list__image-cell">
+                      {% if component.image %}
+                        <img src="{{ component | img_url: 'compact_cropped' }}" align="left" width="40" height="40" class="order-list__product-image small"/>
+                      {% else %}
+                        <div class="order-list__no-image-cell small">
+                          <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="40" height="40" class="order-list__no-product-image small"/>
+                        </div>
+                      {% endif %}
+                    </td>
+
+                    <td class="order-list__product-description-cell">
+                      {% if component.product.title %}
+                        {% assign component_title = component.product.title %}
+                      {% else %}
+                        {% assign component_title = component.title %}
+                      {% endif %}
+
+                      {% assign component_display = component.quantity %}
+
+                      <span class="order-list__item-title">{{ component_display }}&nbsp;&times;&nbsp;{{ component_title }}</span><br>
+
+                      {% for property in line.properties %}
+
+                        {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+                        {{ property[0] }}: {{ property[1] }} <br/>
+                        {% endif %}
+                      {% endfor %}
+
+                      {% if component.variant.title != 'Default Title'%}
+                        <span class="order-list__item-variant">{{ component.variant.title }}</span>
+                      {% endif %}
+
+                      {% for property in line.properties %}
+                        {% if property[0] contains "Degree" %}
+                           <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+                        {% endif %}
+                      {% endfor %}
+                    </td>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          {% endfor %}
+        {% else %}
+          {% for group in line.groups %}
+            <span class="order-list__item-variant">Part of: {{ group.display_title }}</span><br/>
+          {% endfor %}
+        {% endif %}
+
+          {% if line.gift_card and line.properties["__shopify_send_gift_card_to_recipient"] %}
+            {% for property in line.properties %}
+  {% assign property_first_char = property.first | slice: 0 %}
+  {% if property.last != blank and property_first_char != '_' %}
+    <div class="order-list__item-property">
+      <dt>{{ property.first }}:</dt>
+      <dd>
+      {% if property.last contains '/uploads/' %}
+        <a href="{{ property.last }}" class="link" target="_blank">
+        {{ property.last | split: '/' | last }}
+        </a>
+      {% else %}
+        {{ property.last }}
+      {% endif %}
+      </dd>
+    </div>
+  {% endif %}
+{% endfor %}
+
+          {% endif %}
+
+        {% if line.selling_plan_allocation %}
+          <span class="order-list__item-variant">{{ line.selling_plan_allocation.selling_plan.name }}</span><br/>
+        {% endif %}
+
+        {% if line.refunded_quantity > 0 %}
+          <span class="order-list__item-refunded">Refunded</span>
+        {% endif %}
+
+        {% if line.discount_allocations %}
+          {% for discount_allocation in line.discount_allocations %}
+            {% if discount_allocation.discount_application.target_selection != 'all' %}
+            <p>
+              <span class="order-list__item-discount-allocation">
+                <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+                <span>
+                  {{ discount_allocation.discount_application.title | upcase }}
+                  (-{{ discount_allocation.amount | money }})
+                </span>
+              </span>
+            </p>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </td>
+        {% if expand_bundles and line.bundle_parent? %}
+          <td class="order-list__parent-price-cell">
+        {% else %}
+          <td class="order-list__price-cell">
+        {% endif %}
+        {% if line.original_line_price != line.final_line_price %}
+          <del class="order-list__item-original-price">{{ line.original_line_price | money }}</del>
+        {% endif %}
+          <p class="order-list__item-price">
+            {% if line.final_line_price > 0 %}
+              {{ line.final_line_price | money }}
+            {% else %}
+              Free
+            {% endif %}
+          </p>
+        </td>
+    </table>
+  </td>
+</tr>
+
+          {% endif %}
+      {% endfor %}
+
+        {% for line_item_group in delivery_agreement.line_item_groups %}
+
+{% assign final_line_price = 0 %}
+{% assign original_line_price = 0 %}
+{% assign discount_keys_str = "" %}
+
+{% for component in line_item_group.components %}
+  {% assign final_line_price = final_line_price | plus: component.final_line_price %}
+  {% assign original_line_price = original_line_price | plus: component.original_line_price %}
+
+  {% for da in component.discount_allocations %}
+    {% if da.discount_application.target_selection != 'all' %}
+      {% assign discount_key = da.discount_application.title | append: da.discount_application.type %}
+      {% assign discount_keys_str = discount_keys_str | append: discount_key | append: "," %}
+    {% endif %}
+  {% endfor %}
+{% endfor %}
+
+{% assign discount_keys = discount_keys_str | split: "," | uniq %}
+
+<tr class="order-list__item">
+  <td class="order-list__item__cell">
+    <table>
+        <td class="order-list__parent-image-cell">
+          {% if line_item_group.image %}
+            <img src="{{ line_item_group | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+      </td>
+      <td class="order-list__product-description-cell">
+        <span class="order-list__item-title">{{ line_item_group.title }}&nbsp;&times;&nbsp;{{ line_item_group.quantity }}</span><br/>
+
+        {% for property in line.properties %}
+
+          {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+          {{ property[0] }}: {{ property[1] }} <br/>
+          {% endif %}
+        {% endfor %}
+
+        {% for discount_key in discount_keys %}
+          {% assign discount_amount = 0 %}
+
+          {% for component in line_item_group.components %}
+            {% for da in component.discount_allocations %}
+              {% assign key = da.discount_application.title | append: da.discount_application.type %}
+              {% if da.discount_application.target_selection != 'all' and key == discount_key %}
+                {% assign discount_amount = discount_amount | plus: da.amount %}
+                {% assign discount_title = da.discount_application.title %}
+              {% endif %}
+            {% endfor %}
+          {% endfor %}
+
+          <p>
+            <span class="order-list__item-discount-allocation">
+              <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+              <span>
+                {{ discount_title | upcase }}
+                (-{{ discount_amount | money }})
+              </span>
+            </span>
+          </p>
+        {% endfor %}
+
+        {% for component in line_item_group.components %}
+          <table>
+            <tr class="order-list__item">
+              <td class="order-list__bundle-item">
+                <table>
+                  <td class="order-list__image-cell">
+                    {% if component.image %}
+                      <img src="{{ component | img_url: 'compact_cropped' }}" align="left" width="40" height="40" class="order-list__product-image"/>
+                    {% else %}
+                      <div class="order-list__no-image-cell small">
+                        <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="40" height="40" class="order-list__no-product-image small"/>
+                      </div>
+                    {% endif %}
+                  </td>
+
+                  <td class="order-list__product-description-cell">
+                    {% if component.product.title %}
+                      {% assign component_title = component.product.title %}
+                    {% else %}
+                      {% assign component_title = component.title %}
+                    {% endif %}
+
+                    <span class="order-list__item-title component">{{ component.quantity }}&nbsp;&times;&nbsp;{{ component_title }}</span><br>
+
+                    {% for property in line.properties %}
+
+                      {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+                      {{ property[0] }}: {{ property[1] }} <br/>
+                      {% endif %}
+                    {% endfor %}
+
+                    {% if component.variant.title != 'Default Title'%}
+                      <span class="order-list__item-variant">{{ component.variant.title }}</span>
+                    {% endif %}
+
+                    {% for property in line.properties %}
+                        {% if property[0] contains "Degree" %}
+                           <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+                        {% endif %}
+                      {% endfor %}
+                  </td>
+                </table>
+              </td>
+            </tr>
+          </table>
+        {% endfor %}
+      </td>
+
+          <td class="order-list__parent-price-cell">
+        {% if original_line_price != final_line_price %}
+          <del class="order-list__item-original-price">{{ original_line_price | money }}</del>
+        {% endif %}
+          <p class="order-list__item-price">
+            {% if final_line_price > 0 %}
+              {{ final_line_price | money }}
+
+            {% else %}
+              Free
+            {% endif %}
+          </p>
+        </td>
+    </table>
+  </td>
+</tr>
+        {% endfor %}
+    </table>
+
+    {% unless forloop.last %}
+      <hr class="order-list__delivery-method-type-separator">
+    {% endunless %}
+  {% endif %}
+{% endfor %}
+
+            {% else %}
+
+
+<table class="row">
+  {% for line in subtotal_line_items %}
+  {% if line.product.title == "Digital Delivery Fee" %}
+    {% continue %}
+  {% endif %}
+
+    {% if line.groups.size == 0 %}
+
+<tr class="order-list__item">
+  <td class="order-list__item__cell">
+    <table>
+        {% assign expand_bundles = false %}
+
+      {% if expand_bundles and line.bundle_parent? %}
+        <td class="order-list__parent-image-cell">
+          {% if line.image %}
+            <img src="{{ line | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+        </td>
+      {% else %}
+        <td class="order-list__image-cell">
+          {% if line.image %}
+            <img src="{{ line | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+        </td>
+      {% endif %}
+      <td class="order-list__product-description-cell">
+        {% if line.product.title %}
+          {% assign line_title = line.product.title %}
+        {% else %}
+          {% assign line_title = line.title %}
+        {% endif %}
+
+        {% if line.quantity < line.quantity %}
+          {% capture line_display %}
+            {{ line.quantity }} of {{ line.quantity }}
+          {% endcapture %}
+        {% else %}
+          {% assign line_display = line.quantity %}
+        {% endif %}
+
+        <span class="order-list__item-title">{{ line_title }}&nbsp;&times;&nbsp;{{ line_display }}</span><br/>
+
+        {% for property in line.properties %}
+
+          {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+
+          {{ property[0] }}: {{ property[1] }} <br/>
+          {% endif %}
+        {% endfor %}
+
+
+          <div>
+            {% assign rent_due_date = '' %}
+            {% assign non_return_charge = 0 %}
+            {% assign non_return_processing_fee = 0 %}
+
+            {% for property in line.properties %}
+                {% if property[0] == "_rental_expiration_date" %}
+                    {% assign rent_due_date = property[1] | split: '-' %}
+                {% endif %}
+                {% if property[0] == "_non_return_processing_fee" %}
+                    {% assign non_return_processing_fee = property[1] %}
+                {% endif %}
+                {% if property[0] == "_non_return_charge" %}
+                    {% assign non_return_charge = property[1] %}
+                {% endif %}
+            {% endfor %}
+
+          </div>
+
+
+
+
+
+
+        {% if line.variant.title != 'Default Title' and line.bundle_parent? == false %}
+          <span class="order-list__item-variant">{{ line.variant.title }}</span><br/>
+        {% elsif line.variant.title != 'Default Title' and line.bundle_parent? and expand_bundles == false %}
+          <span class="order-list__item-variant">{{ line.variant.title }}</span><br/>
+        {% endif %}
+
+        {% for property in line.properties %}
+            {%- if property.first == "Player Name" and property.last != blank -%}
+                <span class="order-list__item-variant">{{ property.first }}: {{ property.last }}</span><br/>
+            {%- elsif property.first == "Jersey Number" and property.last != blank -%}
+                <span class="order-list__item-variant">{{ property.first }}: {{ property.last }}</span><br/>
+            {%- endif -%}
+        {% endfor %}
+
+         {% for property in line.properties %}
+          {% if property[0] contains "Degree" %}
+             <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+          {% endif %}
+        {% endfor %}
+
+        {% if expand_bundles %}
+          {% for component in line.bundle_components %}
+            <table>
+              <tr class="order-list__item">
+                <td class="order-list__bundle-item">
+                  <table>
+                    <td class="order-list__image-cell">
+                      {% if component.image %}
+                        <img src="{{ component | img_url: 'compact_cropped' }}" align="left" width="40" height="40" class="order-list__product-image small"/>
+                      {% else %}
+                        <div class="order-list__no-image-cell small">
+                          <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="40" height="40" class="order-list__no-product-image small"/>
+                        </div>
+                      {% endif %}
+                    </td>
+
+                    <td class="order-list__product-description-cell">
+                      {% if component.product.title %}
+                        {% assign component_title = component.product.title %}
+                      {% else %}
+                        {% assign component_title = component.title %}
+                      {% endif %}
+
+                      {% assign component_display = component.quantity %}
+
+                      <span class="order-list__item-title">{{ component_display }}&nbsp;&times;&nbsp;{{ component_title }}</span><br>
+
+                      {% for property in line.properties %}
+
+                        {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+                        {{ property[0] }}: {{ property[1] }} <br/>
+                        {% endif %}
+                      {% endfor %}
+
+                      {% if component.variant.title != 'Default Title'%}
+                        <span class="order-list__item-variant">{{ component.variant.title }}</span>
+                      {% endif %}
+
+                      {% for property in line.properties %}
+                        {% if property[0] contains "Degree" %}
+                           <span class="order-list__item-variant"> Degree: {{ property[1] }} <span>
+                        {% endif %}
+                      {% endfor %}
+                    </td>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          {% endfor %}
+        {% else %}
+          {% for group in line.groups %}
+            <span class="order-list__item-variant">Part of: {{ group.display_title }}</span><br/>
+          {% endfor %}
+        {% endif %}
+
+          {% if line.gift_card and line.properties["__shopify_send_gift_card_to_recipient"] %}
+            {% for property in line.properties %}
+  {% assign property_first_char = property.first | slice: 0 %}
+  {% if property.last != blank and property_first_char != '_' %}
+    <div class="order-list__item-property">
+      <dt>{{ property.first }}:</dt>
+      <dd>
+      {% if property.last contains '/uploads/' %}
+        <a href="{{ property.last }}" class="link" target="_blank">
+        {{ property.last | split: '/' | last }}
+        </a>
+      {% else %}
+        {{ property.last }}
+      {% endif %}
+      </dd>
+    </div>
+  {% endif %}
+{% endfor %}
+
+          {% endif %}
+
+        {% if line.selling_plan_allocation %}
+          <span class="order-list__item-variant">{{ line.selling_plan_allocation.selling_plan.name }}</span><br/>
+        {% endif %}
+
+        {% if line.refunded_quantity > 0 %}
+          <span class="order-list__item-refunded">Refunded</span>
+        {% endif %}
+
+        {% if line.discount_allocations %}
+          {% for discount_allocation in line.discount_allocations %}
+            {% if discount_allocation.discount_application.target_selection != 'all' %}
+            <p>
+              <span class="order-list__item-discount-allocation">
+                <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+                <span>
+                  {{ discount_allocation.discount_application.title | upcase }}
+                  (-{{ discount_allocation.amount | money }})
+                </span>
+              </span>
+            </p>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </td>
+        {% if expand_bundles and line.bundle_parent? %}
+          <td class="order-list__parent-price-cell">
+        {% else %}
+          <td class="order-list__price-cell">
+        {% endif %}
+        {% if line.original_line_price != line.final_line_price %}
+          <del class="order-list__item-original-price">{{ line.original_line_price | money }}</del>
+        {% endif %}
+          <p class="order-list__item-price">
+            {% if line.final_line_price > 0 %}
+              {{ line.final_line_price | money }}
+            {% else %}
+              Free
+            {% endif %}
+          </p>
+        </td>
+    </table>
+  </td>
+</tr>
+
+    {% endif %}
+  {% endfor %}
+  {% for line_item_group in line_item_groups %}
+
+{% assign final_line_price = 0 %}
+{% assign original_line_price = 0 %}
+{% assign discount_keys_str = "" %}
+
+{% for component in line_item_group.components %}
+  {% assign final_line_price = final_line_price | plus: component.final_line_price %}
+  {% assign original_line_price = original_line_price | plus: component.original_line_price %}
+
+  {% for da in component.discount_allocations %}
+    {% if da.discount_application.target_selection != 'all' %}
+      {% assign discount_key = da.discount_application.title | append: da.discount_application.type %}
+      {% assign discount_keys_str = discount_keys_str | append: discount_key | append: "," %}
+    {% endif %}
+  {% endfor %}
+{% endfor %}
+
+{% assign discount_keys = discount_keys_str | split: "," | uniq %}
+
+<tr class="order-list__item">
+  <td class="order-list__item__cell">
+    <table>
+        <td class="order-list__parent-image-cell">
+          {% if line_item_group.image %}
+            <img src="{{ line_item_group | img_url: 'compact_cropped' }}" align="left" width="60" height="60" class="order-list__product-image"/>
+          {% else %}
+            <div class="order-list__no-image-cell">
+              <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="60" height="60" class="order-list__no-product-image"/>
+            </div>
+          {% endif %}
+      </td>
+      <td class="order-list__product-description-cell">
+        <span class="order-list__item-title">{{ line_item_group.title }}&nbsp;&times;&nbsp;{{ line_item_group.quantity }}</span><br/>
+
+        {% for property in line.properties %}
+
+          {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+          {{ property[0] }}: {{ property[1] }} <br/>
+          {% endif %}
+        {% endfor %}
+
+        {% for discount_key in discount_keys %}
+          {% assign discount_amount = 0 %}
+
+          {% for component in line_item_group.components %}
+            {% for da in component.discount_allocations %}
+              {% assign key = da.discount_application.title | append: da.discount_application.type %}
+              {% if da.discount_application.target_selection != 'all' and key == discount_key %}
+                {% assign discount_amount = discount_amount | plus: da.amount %}
+                {% assign discount_title = da.discount_application.title %}
+              {% endif %}
+            {% endfor %}
+          {% endfor %}
+
+          <p>
+            <span class="order-list__item-discount-allocation">
+              <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+              <span>
+                {{ discount_title | upcase }}
+                (-{{ discount_amount | money }})
+              </span>
+            </span>
+          </p>
+        {% endfor %}
+
+        {% for component in line_item_group.components %}
+          <table>
+            <tr class="order-list__item">
+              <td class="order-list__bundle-item">
+                <table>
+                  <td class="order-list__image-cell">
+                    {% if component.image %}
+                      <img src="{{ component | img_url: 'compact_cropped' }}" align="left" width="40" height="40" class="order-list__product-image"/>
+                    {% else %}
+                      <div class="order-list__no-image-cell small">
+                        <img src="{{ 'notifications/no-image.png' | shopify_asset_url }}" align="left" width="40" height="40" class="order-list__no-product-image small"/>
+                      </div>
+                    {% endif %}
+                  </td>
+
+                  <td class="order-list__product-description-cell">
+                    {% if component.product.title %}
+                      {% assign component_title = component.product.title %}
+                    {% else %}
+                      {% assign component_title = component.title %}
+                    {% endif %}
+
+                    <span class="order-list__item-title component">{{ component.quantity }}&nbsp;&times;&nbsp;{{ component_title }}</span><br>
+
+                    {% for property in line.properties %}
+
+                      {% if property[0] contains "Download" or property[0] contains 'Duration' %}
+                      {{ property[0] }}: {{ property[1] }} <br/>
+                      {% endif %}
+                    {% endfor %}
+
+                    {% if component.variant.title != 'Default Title'%}
+                      <span class="order-list__item-variant">{{ component.variant.title }}</span>
+                    {% endif %}
+                  </td>
+                </table>
+              </td>
+            </tr>
+          </table>
+        {% endfor %}
+      </td>
+
+          <td class="order-list__parent-price-cell">
+        {% if original_line_price != final_line_price %}
+          <del class="order-list__item-original-price">{{ original_line_price | money }}</del>
+        {% endif %}
+          <p class="order-list__item-price">
+            {% if final_line_price > 0 %}
+              {{ final_line_price | money }}
+
+            {% else %}
+              Free
+            {% endif %}
+          </p>
+        </td>
+    </table>
+  </td>
+</tr>
+  {% endfor %}
+</table>
+
+            {% endif %}
+            <table class="row subtotal-lines">
+  <tr>
+    <td class="subtotal-spacer"></td>
+    <td>
+      <table class="row subtotal-table">
+
+
+{% assign total_order_discount_amount = 0 %}
+{% assign has_shipping_discount = false %}
+{% assign epsilon = 0.00001 %}
+
+{% for discount_application in discount_applications %}
+  {% if discount_application.target_selection == 'all' and discount_application.target_type == 'line_item' %}
+    {% assign order_discount_count = order_discount_count | plus: 1 %}
+    {% assign total_order_discount_amount = total_order_discount_amount | plus: discount_application.total_allocated_amount %}
+  {% endif %}
+  {% if discount_application.target_type == 'shipping_line' %}
+    {% assign has_shipping_discount = true %}
+    {% assign shipping_discount_title = discount_application.title %}
+    {% assign discount_value_price = discount_application.total_allocated_amount %}
+    {% assign shipping_amount_minus_discount_value_price = shipping_price | minus: discount_value_price %}
+    {% assign shipping_amount_minus_discount_value_price_abs = shipping_amount_minus_discount_value_price | abs %}
+    {% assign discount_application_value_type = discount_application.value_type | strip %}
+    {% if shipping_amount_minus_discount_value_price_abs < epsilon or discount_application_value_type == 'percentage' and discount_application.value == 100 %}
+      {% assign free_shipping = true %}
+    {% else %}
+      {% assign discounted_shipping_price = shipping_amount_minus_discount_value_price %}
+    {% endif %}
+  {% endif %}
+{% endfor %}
+
+{% assign removeFromSubtotal = 0 %}
+
+{% for li in order.line_items %}
+  {% if li.product.title == "Digital Delivery Fee" %}
+    {% assign removeFromSubtotal = removeFromSubtotal | plus: li.final_line_price %}
+  {% endif %}
+{% endfor %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Subtotal</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ subtotal_price | plus: total_order_discount_amount | minus: removeFromSubtotal | money }}</strong>
+  </td>
+</tr>
+
+
+
+{% if order_discount_count > 0 %}
+  {% if order_discount_count == 1 %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Order discount</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>-{{ total_order_discount_amount | money }}</strong>
+  </td>
+</tr>
+
+  {% endif %}
+  {% if order_discount_count > 1 %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Order discounts</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>-{{ total_order_discount_amount | money }}</strong>
+  </td>
+</tr>
+
+  {% endif %}
+  {% for discount_application in discount_applications %}
+    {% if discount_application.target_selection == 'all' and discount_application.target_type != 'shipping_line' %}
+      <tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span class="subtotal-line__discount">
+        <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+        <span class="subtotal-line__discount-title">
+            {{ discount_application.title }} (-{{ discount_application.total_allocated_amount | money }})
+        </span>
+      </span>
+    </p>
+  </td>
+</tr>
+
+    {% endif %}
+  {% endfor %}
+{% endif %}
+
+
+        {% unless retail_delivery_only %}
+          {% if delivery_method == 'pick-up' %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Pickup</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ shipping_price | money }}</strong>
+  </td>
+</tr>
+
+          {% else %}
+            {% if has_shipping_discount %}
+  {% if free_shipping == true %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Shipping</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+    <del>{% if shipping_price != 0 %}{{ shipping_price | money}}{% endif %} </del>
+      <strong>Free</strong>
+  </td>
+</tr>
+
+  {% else %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Shipping</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+    <del>{{ shipping_price | money }} </del>
+      <strong>{{ discounted_shipping_price | money }}</strong>
+  </td>
+</tr>
+
+  {% endif %}
+  <tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span class="subtotal-line__discount">
+        <img src="{{ 'notifications/discounttag.png' | shopify_asset_url }}" width="18" height="18" class="discount-tag-icon" />
+        <span class="subtotal-line__discount-title">
+            {{ shipping_discount_title }}
+            {% if discount_value_price != 0 %}
+              (-{{ discount_value_price | money }})
+            {% endif %}
+        </span>
+      </span>
+    </p>
+  </td>
+</tr>
+
+{% else %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Shipping</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ shipping_price | money }}</strong>
+  </td>
+</tr>
+
+{% endif %}
+
+          {% endif %}
+        {% endunless %}
+
+        {% if total_duties %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Duties</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ total_duties | money }}</strong>
+  </td>
+</tr>
+
+        {% endif %}
+
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Taxes</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ tax_price | money }}</strong>
+  </td>
+</tr>
+
+{% for li in order.line_items %}
+  {% if li.product.title == "Digital Delivery Fee" %}
+    <tr class="subtotal-line">
+      <td class="subtotal-line__title">
+        <p>
+          <span>Digital Delivery Fee</span>
+        </p>
+      </td>
+      <td class="subtotal-line__value">
+          <strong>{{ li.final_line_price | money }}</strong>
+      </td>
+    </tr>
+  {% endif %}
+{% endfor %}
+
+
+
+        {% if total_tip and total_tip > 0 %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Tip</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ total_tip | money }}</strong>
+  </td>
+</tr>
+
+        {% endif %}
+      </table>
+
+      {% assign transaction_size = 0 %}
+      {% assign transaction_amount = 0 %}
+      {% assign net_transaction_amount_rounding = 0 %}
+      {% assign authorized_amount = 0 %}
+      {% assign has_refunds = false %}
+      {% assign shopify_pay_captured = false %}
+      {% assign shop_cash_offers_captured = false %}
+      {% for transaction in transactions %}
+        {% if transaction.status == "success" %}
+          {% if transaction.kind == "sale" or transaction.kind == "capture"  %}
+              {% if transaction.payment_details.credit_card_company %}
+                {% assign shopify_pay_captured = true %}
+              {% endif %}
+              {% if transaction.gateway == "shop_cash" or transaction.gateway == "shop_offer" %}
+                {% assign shop_cash_offers_captured = true %}
+              {% endif %}
+              {% assign transaction_size = transaction_size | plus: 1 %}
+              {% assign transaction_amount = transaction_amount | plus: transaction.amount %}
+              {% if transaction.amount_rounding != nil %}
+                {% assign net_transaction_amount_rounding = net_transaction_amount_rounding | plus: transaction.amount_rounding %}
+              {% endif %}
+          {% elsif transaction.kind == "refund" or transaction.kind == "change" %}
+            {% assign transaction_size = transaction_size | plus: 1 %}
+            {% assign transaction_amount = transaction_amount | minus: transaction.amount %}
+            {% assign has_refunds = true %}
+            {% if transaction.amount_rounding != nil %}
+              {% assign net_transaction_amount_rounding = net_transaction_amount_rounding | minus: transaction.amount_rounding %}
+            {% endif %}
+          {% elsif transaction.kind == "authorization" %}
+            {% assign authorized_amount = authorized_amount | plus: transaction.amount %}
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+
+      {% # Add shop cash/offer transactions to totals if shopify pay is captured and shop cash/offer is not captured yet %}
+      {% if shopify_pay_captured == true and shop_cash_offers_captured == false %}
+        {% for transaction in transactions %}
+        {% if transaction.status == "success" %}
+          {% if transaction.kind == "authorization" and transaction.gateway == "shop_cash" or transaction.gateway == "shop_offer" %}
+              {% assign transaction_size = transaction_size | plus: 1 %}
+              {% assign transaction_amount = transaction_amount | plus: transaction.amount %}
+              {% if transaction.amount_rounding != nil %}
+                {% assign net_transaction_amount_rounding = net_transaction_amount_rounding | plus: transaction.amount_rounding %}
+              {% endif %}
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+      {% endif %}
+      <table class="row subtotal-table subtotal-table--total">
+      {% if payment_terms and payment_terms.automatic_capture_at_fulfillment == false or b2b? %}
+        {% assign next_payment = payment_terms.next_payment %}
+        {% assign due_at_date = next_payment.due_at | date: "%b %d, %Y" %}
+        {% if net_transaction_amount_rounding != 0 %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ total_price | money_with_currency }}</strong>
+  </td>
+</tr>
+
+          {% if total_discounts > 0 %}
+            <tr class="subtotal-line">
+              <td></td>
+              <td class="subtotal-line__value total-discount">
+                  You saved <span class="total-discount--amount">{{ total_discounts | money }}</span>
+              </td>
+            </tr>
+          {% endif %}
+          <tr><td colspan="2" class="subtotal-table__line"></td></tr>
+          <div class="subtotal-line__value-small">
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Cash rounding</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{% if net_transaction_amount_rounding < 0 %}-{% endif %} {{ net_transaction_amount_rounding | abs | money }}</strong>
+  </td>
+</tr>
+
+          </div>
+          <tr><td colspan="2" class="subtotal-table__line"></td></tr>
+        {% endif %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total paid today</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ transaction_amount | plus: net_transaction_amount_rounding | money_with_currency }}</strong>
+  </td>
+</tr>
+
+        <div class="payment-terms">
+          {% assign next_amount_due = total_price %}
+          {% if next_payment %}
+            {% assign next_amount_due = next_payment.amount_due %}
+          {% endif %}
+
+          {% if payment_terms.type == 'receipt' %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total due on receipt</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ next_amount_due | money_with_currency }}</strong>
+  </td>
+</tr>
+
+          {% elsif payment_terms.type == 'fulfillment' %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total due on fulfillment</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ next_amount_due | money_with_currency }}</strong>
+  </td>
+</tr>
+
+          {% else %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total due {{ due_at_date }}</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ next_amount_due | money_with_currency }}</strong>
+  </td>
+</tr>
+
+          {% endif %}
+        </div>
+        {% if total_discounts > 0 and net_transaction_amount_rounding == 0 %}
+          <tr class="subtotal-line">
+            <td></td>
+            <td class="subtotal-line__value total-discount">
+                You saved <span class="total-discount--amount">{{ total_discounts | money }}</span>
+            </td>
+          </tr>
+        {% endif %}
+      {% else %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ total_price | money_with_currency }}</strong>
+  </td>
+</tr>
+
+        {% if total_discounts > 0 %}
+          <tr class="subtotal-line">
+            <td></td>
+            <td class="subtotal-line__value total-discount">
+                You saved <span class="total-discount--amount">{{ total_discounts | money }}</span>
+            </td>
+          </tr>
+        {% endif %}
+        {% if net_transaction_amount_rounding != 0 %}
+          <tr><td colspan="2" class="subtotal-table__line"></td></tr>
+          <div class="subtotal-line__value-small">
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Cash rounding</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{% if net_transaction_amount_rounding < 0 %}-{% endif %} {{ net_transaction_amount_rounding | abs | money }}</strong>
+  </td>
+</tr>
+
+          </div>
+          {% if financial_status == 'paid' %}
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Paid</span>
+        <br>
+        <small>{{ gateway | capitalize }}</small>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ transaction_amount | plus: net_transaction_amount_rounding | money_with_currency }}</strong>
+  </td>
+</tr>
+
+          {% endif %}
+        {% endif %}
+        {% if transaction_amount != total_price and payment_terms == nil%}
+          {% if transaction_amount == 0 and authorized_amount > 0 and has_refunds == false %}
+          {% else %}
+            <div class="payment-terms">
+
+<tr class="subtotal-line">
+  <td class="subtotal-line__title">
+    <p>
+      <span>Total paid today</span>
+    </p>
+  </td>
+  <td class="subtotal-line__value">
+      <strong>{{ transaction_amount | plus: net_transaction_amount_rounding | money_with_currency }}</strong>
+  </td>
+</tr>
+
+            </div>
+          {% endif %}
+        {% endif %}
+      {% endif %}
+      </table>
+      <table class="row subtotal-table">
+      <tr>
+        <td colspan="2" class="subtotal-table__line"></td>
+      </tr>
+      <tr>
+        <td colspan="2" class="subtotal-table__small-space"></td>
+      </tr>
+      {% assign follettGiftCardsRaw = order.attributes.follett_giftcards | strip %}
+{% if has_fa_tender %}
+  {%- assign json = follettGiftCardsRaw | replace: '&quot;', '"' | strip -%}
+  {%- assign obj = json | remove_first: '[' | remove_last: ']' | strip -%}
+  {%- assign entries = obj | split: '},{' -%}
+  {%- assign listed_last4s = '|' -%}
+  {%- assign listed_amounts = '|' -%}
+  {%- for entry in entries -%}
+    {%- assign entry_str = entry -%}
+    {%- comment -%} FP3-1663: skip purchased gift cards (source "customer"); they are not a payment tender {%- endcomment -%}
+    {%- if entry_str contains '"source":"customer"' -%}{%- continue -%}{%- endif -%}
+    {%- comment -%} FP3-1701: skip a card the buyer removed at checkout; it paid nothing {%- endcomment -%}
+    {%- if entry_str contains '"fundsInvalidated":true' -%}{%- continue -%}{%- endif -%}
+    {%- if entry_str contains '"last4":"' -%}
+      {%- assign entry_last4 = entry_str | split: '"last4":"' | last | split: '"' | first | downcase -%}
+      {%- assign listed_last4s = listed_last4s | append: entry_last4 | append: '|' -%}
+    {%- endif -%}
+    {%- assign description = '' -%}
+    {%- if entry_str contains '"description":"' -%}
+      {%- assign parts = entry_str | split: '"description":"' -%}
+      {%- if parts.size > 1 -%}
+        {%- assign description = parts[1] | split: '"' | first -%}
+      {%- endif -%}
+    {%- endif -%}
+    {%- if description == '' -%}
+      {%- assign source = '' -%}
+      {%- if entry_str contains '"source":"' -%}
+        {%- assign src_parts = entry_str | split: '"source":"' -%}
+        {%- if src_parts.size > 1 -%}
+          {%- assign source = src_parts[1] | split: '"' | first -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- if source == 'campusCard' -%}
+        {%- assign description = 'Campus Card' -%}
+      {%- else -%}
+        {%- assign description = 'Financial Aid' -%}
+      {%- endif -%}
+    {%- endif -%}
+    {%- assign amount_str = '0' -%}
+    {%- if entry_str contains '"amount":' -%}
+      {%- assign amount_parts = entry_str | split: '"amount":' -%}
+      {%- if amount_parts.size > 1 -%}
+        {%- assign amount_str = amount_parts[1] | split: ',' | first | split: '}' | first | strip -%}
+      {%- endif -%}
+    {%- endif -%}
+    {%- assign amount_cents = amount_str | times: 100 -%}
+    {%- assign amount_key = amount_cents | round -%}
+    {%- assign listed_amounts = listed_amounts | append: amount_key | append: '|' -%}
+    <tr class="subtotal-line">
+      <td class="subtotal-line__title">
+        <p>
+          <span>{{ description }}</span>
+        </p>
+      </td>
+      <td class="subtotal-line__value">
+        <strong>{{ amount_cents | money }}</strong>
+      </td>
+    </tr>
+  {%- endfor -%}
+  {%- comment -%}
+    FP3-1701: payments that are not in follett_giftcards (a gift card the customer owns, a card)
+    were missing here, so the rows did not add up to the total. The Financial Aid and Campus Card
+    gift cards are already listed above. They are matched by last 4 characters, or by amount when
+    Shopify does not expose the last 4, and each listed amount is matched only once.
+    The last 4 is payment_details.gift_card.last_four_characters; payment_details has no
+    gift_card_last_four_digits.
+  {%- endcomment -%}
+  {%- for transaction in transactions -%}
+    {%- unless transaction.status == 'success' -%}{%- continue -%}{%- endunless -%}
+    {%- unless transaction.kind == 'sale' or transaction.kind == 'capture' -%}{%- continue -%}{%- endunless -%}
+    {%- assign other_name = transaction.gateway_display_name -%}
+    {%- if transaction.payment_details.gift_card or transaction.gateway == 'gift_card' -%}
+      {%- assign tx_last4 = transaction.payment_details.gift_card.last_four_characters | downcase -%}
+      {%- if tx_last4 != blank -%}
+        {%- assign tx_key = tx_last4 | prepend: '|' | append: '|' -%}
+        {%- if listed_last4s contains tx_key -%}{%- continue -%}{%- endif -%}
+        {%- capture other_name -%}Gift card (ending with {{ tx_last4 | upcase }}){%- endcapture -%}
+      {%- else -%}
+        {%- assign tx_amount_key = transaction.amount | round | prepend: '|' | append: '|' -%}
+        {%- if listed_amounts contains tx_amount_key -%}
+          {%- assign listed_amounts = listed_amounts | replace_first: tx_amount_key, '|' -%}
+          {%- continue -%}
+        {%- endif -%}
+      {%- endif -%}
+    {%- elsif transaction.payment_details.credit_card_company -%}
+      {%- capture other_name -%}{{ transaction.payment_details.credit_card_company }} (ending in {{ transaction.payment_details.credit_card_last_four_digits }}){%- endcapture -%}
+    {%- endif -%}
+    <tr class="subtotal-line">
+      <td class="subtotal-line__title">
+        <p>
+          <span>{{ other_name }}</span>
+        </p>
+      </td>
+      <td class="subtotal-line__value">
+        <strong>{{ transaction.amount | money }}</strong>
+      </td>
+    </tr>
+  {%- endfor -%}
+{% else %}
+  {% if transaction_name and transaction.amount %}
+    <tr class="subtotal-line">
+      <td class="subtotal-line__title">
+        <p>
+          <span>{{ transaction_name }}</span>
+        </p>
+      </td>
+      <td class="subtotal-line__value">
+        <strong>{{ transaction.amount | plus: amount_rounding | money }}</strong>
+      </td>
+    </tr>
+  {% endif %}
+{% endif %}
+
+      </table>
+      {% unless payment_terms %}
+  {% if transaction_size > 1 or transaction_amount < total_price %}
+    <table class="row subtotal-table">
+      <tr>
+        <td colspan="2" class="subtotal-table__line"></td>
+      </tr>
+      <tr>
+        <td colspan="2" class="subtotal-table__small-space"></td>
+      </tr>
+
+      {% for transaction in transactions %}
+        {% assign amount_rounding = 0 %}
+        {% if transaction.amount_rounding != 0 %}
+          {% assign amount_rounding = transaction.amount_rounding %}
+        {% endif %}
+        {% if transaction.status == 'success' and (transaction.kind == 'capture' or transaction.kind == 'sale') %}
+          {% if transaction.payment_details.gift_card_last_four_digits %}
+            {% capture transaction_name %}Gift card (ending with {{ transaction.payment_details.gift_card_last_four_digits }}){% endcapture %}
+          {% elsif transaction.payment_details.credit_card_company %}
+            {% capture transaction_name %}{{ transaction.payment_details.credit_card_company }} (ending in {{ transaction.payment_details.credit_card_last_four_digits }}){% endcapture %}
+          {% else %}
+            {% capture transaction_name %}{{ transaction.gateway_display_name }}{% endcapture %}
+          {% endif %}
+
+
+
+        {% elsif shopify_pay_captured
+          and shop_cash_offers_captured == false
+          and transaction.kind == 'authorization'
+          and transaction.gateway == 'shop_cash'
+          or transaction.gateway == 'shop_offer'
+        %}
+          {% capture transaction_name %}{{ transaction.gateway_display_name }}{% endcapture %}
+
+          <tr class="subtotal-line">
+            <td class="subtotal-line__title">
+              <p>
+                <span>{{ transaction_name }}</span>
+              </p>
+            </td>
+            <td class="subtotal-line__value">
+              <strong>{{ transaction.amount | plus: amount_rounding | money }}</strong>
+            </td>
+          </tr>
+        {% endif %}
+        {% if transaction.kind == 'refund' and transaction.gateway != 'shop_offer' %}
+          {% if transaction.payment_details.gift_card_last_four_digits %}
+            {% assign refund_method_title = transaction.payment_details.type %}
+          {% elsif transaction.payment_details.credit_card_company %}
+            {% assign refund_method_title = transaction.payment_details.credit_card_company %}
+          {% else %}
+            {% assign refund_method_title = transaction.gateway_display_name %}
+          {% endif %}
+
+          <tr class="subtotal-line">
+            <td class="subtotal-line__title">
+              <p>
+                <span>Refund</span>
+                <br>
+                <small>{{ refund_method_title | replace: '_', ' ' | capitalize }}</small>
+              </p>
+            </td>
+            <td class="subtotal-line__value">
+              <strong>- {{ transaction.amount | plus: amount_rounding | money }}</strong>
+            </td>
+          </tr>
+        {% endif %}
+      {% endfor %}
+    </table>
+  {% endif %}
+{% endunless %}
+
+    </td>
+  </tr>
+</table>
+
+    {% if has_fa_tender %}
+  <div class="section" style="padding: 24px 0 0 0 ; max-width: 558px; margin: auto;">
+    <span style="font-weight:500;font-size:16px;color:#555;">
+      Tax-exempt financial aid / student billing account(s) will not be charged taxes during order processing.
+    </span>
+  </div>
+{% endif %}
+
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+
+
+<!-- BEGIN FINANCIAL AID INFORMATION BLOCK -->
+
+{% comment %}
+  Mirrors the printed sale receipt: AR House Charge / Major Account /
+  Student ID / Student Name / Major Account Name.
+
+  Source order matters. charge_details is written immediately on POS sales but
+  only at FULFILLMENTS_CREATE on online orders, so at order-confirmation time an
+  online order usually has none. custom.financial_aid_gift_cards is written at
+  validation and carries the same fields, so it is the fallback.
+
+  Note the field-name differences between the two sources: charge_details uses
+  student_id, the gift card payload uses studentId. And only the POS charge
+  payload nests customer / major_account -- online payloads are flat, hence the
+  fall back to order.customer and to the gift card description.
+
+  .value is required on both: a json metafield object is not the parsed object.
+{% endcomment %}
+
+{%- assign fa_charge_data = order.metafields.financial_aid.charge_details.value | default: order.metafields.financial_aid.charge_details -%}
+{%- assign fa_cards = order.metafields.custom.financial_aid_gift_cards.value | default: order.metafields.custom.financial_aid_gift_cards -%}
+
+{%- comment -%}
+  has_fa_tx / has_fa_card are explicit booleans rather than comparing the
+  variables against `blank`. A blank sentinel is not reliable here: on an order
+  with no Financial Aid data at all the comparison still passed, and the box
+  rendered containing nothing but the customer name from the fallback.
+{%- endcomment -%}
+{%- assign fa_tx = blank -%}
+{%- assign has_fa_tx = false -%}
+{%- if fa_charge_data.transactions and fa_charge_data.transactions.size > 0 -%}
+  {%- assign fa_tx = fa_charge_data.transactions[0] -%}
+  {%- assign has_fa_tx = true -%}
+{%- endif -%}
+
+{%- assign fa_card = blank -%}
+{%- assign has_fa_card = false -%}
+{%- for fa_c in fa_cards -%}
+  {%- if fa_c.source == 'financialAid' -%}
+    {%- assign fa_card = fa_c -%}
+    {%- assign has_fa_card = true -%}
+    {%- break -%}
+  {%- endif -%}
+{%- endfor -%}
+
+{%- assign fa_amount_cents = 0 -%}
+{%- if fa_tx.amount -%}
+  {%- assign fa_amount_cents = fa_tx.amount | times: 100 | round -%}
+{%- elsif fa_card.amount -%}
+  {%- assign fa_amount_cents = fa_card.amount | times: 100 | round -%}
+{%- endif -%}
+
+{%- assign fa_major_account = fa_tx.billing_number | default: fa_card.billing_number | default: '' -%}
+{%- assign fa_student_id = fa_tx.student_id | default: fa_card.studentId | default: '' -%}
+{%- assign fa_major_account_name = fa_tx.major_account.description | default: fa_card.description | default: '' -%}
+
+{%- assign fa_student_name = '' -%}
+{%- if fa_tx.customer.first_name != blank or fa_tx.customer.last_name != blank -%}
+  {%- capture fa_student_name -%}{{ fa_tx.customer.first_name }} {{ fa_tx.customer.last_name }}{%- endcapture -%}
+{%- elsif order.customer.first_name != blank or order.customer.last_name != blank -%}
+  {%- capture fa_student_name -%}{{ order.customer.first_name }} {{ order.customer.last_name }}{%- endcapture -%}
+{%- endif -%}
+{%- assign fa_student_name = fa_student_name | strip -%}
+
+{%- assign show_fa_box = false -%}
+{%- if has_fa_tx or has_fa_card -%}
+  {%- assign show_fa_box = true -%}
+{%- endif -%}
+
+{% if show_fa_box %}
+<table class="row section">
+  <tr>
+    <td class="section__cell">
+      <center>
+        <table class="container" style="background-color: #f9f9f9; padding: 15px; border: 1px solid #ddd;">
+          <tr>
+            <td>
+              {% if fa_amount_cents > 0 %}
+                <p style="margin: 5px 0;"><strong>AR House Charge:</strong> {{ fa_amount_cents | money }}</p>
+              {% endif %}
+              {% if fa_major_account != '' %}
+                <p style="margin: 5px 0;"><strong>Major Account:</strong> {{ fa_major_account }}</p>
+              {% endif %}
+              {% if fa_student_id != '' %}
+                <p style="margin: 5px 0;"><strong>Student ID:</strong> {{ fa_student_id }}</p>
+              {% endif %}
+              {% if fa_student_name != '' %}
+                <p style="margin: 5px 0;"><strong>Student Name:</strong> {{ fa_student_name }}</p>
+              {% endif %}
+              {% if fa_major_account_name != '' %}
+                <p style="margin: 5px 0;"><strong>Major Account Name:</strong> {{ fa_major_account_name }}</p>
+              {% endif %}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+{% endif %}
+
+<!-- END FINANCIAL AID INFORMATION BLOCK -->
+
+
+<!-- BEGIN RENTAL NON-RETURN FEES BLOCK FOR SHIPPING CONFIRMATION -->
+
+{% for line_item in order.line_items %}
+
+  {% if line_item.variant.metafields.cm_rental.processing_price_nonreturn
+        or line_item.variant.metafields.cm_rental.new_price_purchase
+        or line_item.variant.metafields.cm_rental.used_price_purchase
+        or line_item.variant.metafields.cm_rental.expiration_date %}
+
+<table class="row section">
+  <tr>
+    <td class="section__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td>
+
+              <section class="digital-info-section failure-fees" style="padding:10px 0;background:#f2f2f2;
+    padding-left: 10px;
+    padding-right: 10px;
+                ">
+
+                {% assign raw_date = line_item.variant.metafields.cm_rental.expiration_date %}
+                {% assign formatted_date = raw_date | date: "%b %d, %Y" %}
+
+                <!-- Using due date from line_item propertie -->
+                {% for propertie in line_item.properties %}
+                  {% if propertie contains '_term_rental_end_date' %}
+                    {% assign due_rental_date = propertie[1] | date: "%b %d, %Y"  %}
+                  {% endif %}
+                {% endfor %}
+
+                {% unless due_rental_date != blank or due_rental_date != null %}
+                  {% for propertie in line_item.properties %}
+                    {% if propertie[0] contains 'Due Date' %}
+
+                      {% assign raw_date = propertie[1] %}
+                      {% assign parts = raw_date | split: '/' %}
+
+                      {% assign month = parts[0] %}
+                      {% assign day = parts[1] %}
+                      {% assign year = parts[2] | prepend: '20' %}
+
+                      {% assign formatted_date = year | append: '-' | append: month | append: '-' | append: day %}
+
+                      {% assign due_rental_date = formatted_date | date: "%B %d, %Y" %}
+
+                    {% endif %}
+                  {% endfor %}
+
+                    {% if due_rental_date == blank %}
+                       {% for propertie in line_item.properties %}
+                        {% if propertie[0] contains '_rental_expiration_date' %}
+                          {% assign due_rental_date = propertie[1] | date: '%B %d, %Y'  %}
+                        {% endif %}
+                      {% endfor %}
+                    {% endif %}
+                {% endunless %}
+
+                <!-- Due Date FIRST -->
+                <table width="100%" style="margin-bottom:12px;">
+                  <tr>
+                    <td style="font-weight:bold; color:#cc0000;">
+                      Rental Due Date:
+                    </td>
+                    <td align="right" style="font-weight:bold;">
+                      <!-- {{ formatted_date }} -->
+                      {{ due_rental_date }}
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Failure to return message -->
+                <p style="margin:0 0 12px 0; text-align:left;">
+                  Failure to return <b>{{ line_item.product.title }}</b> on-time will result in the following charge, for each item not returned.
+                </p>
+
+        <!-- Charges -->
+        {% assign non_return_charge = '' %}
+        {% assign non_return_processing_fee = '' %}
+        {% for property in line_item.properties %}
+          {% if property[0] == '_non_return_charge' %}
+            {% assign non_return_charge = property[1] %}
+          {% elsif property[0] == '_non_return_processing_fee' %}
+            {% assign non_return_processing_fee = property[1] %}
+          {% endif %}
+        {% endfor %}
+        
+        <table width="100%" style="text-align:left;">
+          {% if non_return_charge != blank %}
+            <tr>
+              <td style="font-weight:bold; color:#cc0000;">
+                Non-return Charge:
+              </td>
+              <td align="right" style="font-weight:bold;">
+                ${{ non_return_charge }}
+              </td>
+            </tr>
+          {% endif %}
+          {% if non_return_processing_fee != blank %}
+            <tr>
+              <td style="font-weight:bold; color:#cc0000;">
+                Non-return Processing Fee:
+              </td>
+              <td align="right" style="font-weight:bold;">
+                ${{ non_return_processing_fee }}
+              </td>
+            </tr>
+          {% endif %}
+        </table>
+              </section>
+
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+
+  {% endif %}
+{% endfor %}
+
+<!-- END RENTAL NON-RETURN FEES BLOCK -->
+
+          <table class="row section">
+  <tr>
+    <td class="section__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td>
+              <h3>Customer information</h3>
+            </td>
+          </tr>
+        </table>
+        <table class="container">
+          <tr>
+            <td>
+
+            <table class="row">
+              <tr>
+                {% if requires_shipping and shipping_address %}
+                  <td class="customer-info__item">
+                    <h4>Shipping address</h4>
+                    {{ shipping_address | format_address }}
+                  </td>
+                {% endif %}
+                {% if billing_address %}
+                  <td class="customer-info__item">
+                    <h4>Billing address</h4>
+                    {{ billing_address | format_address }}
+                  </td>
+                {% endif %}
+              </tr>
+            </table>
+            <table class="row">
+              <tr>
+                {% if company_location %}
+                  <td class="customer-info__item">
+                    <h4>Location</h4>
+                    <p>
+                      {{ company_location.name }}
+                    </p>
+                  </td>
+                {% endif %}
+                {% if transaction_size > 0 or payment_terms and payment_terms.automatic_capture_at_fulfillment == false or b2b? %}
+                  <td class="customer-info__item">
+                    <!-- <h4>Payment</h4> -->
+                    <p class="customer-info__item-content">
+                      {% if payment_terms %}
+                        {% assign due_date = payment_terms.next_payment.due_at | default: nil %}
+                        {% if payment_terms.type == 'receipt' or payment_terms.type == 'fulfillment' and payment_terms.next_payment.due_at == nil %}
+                          {{ payment_terms.translated_name }}<br>
+                        {% else %}
+                          {{ payment_terms.translated_name }}: Due {{ due_date | date: format: 'date' }}<br>
+                        {% endif %}
+                      {% endif %}
+                      {% if transaction_size > 0 %}
+                        {% for transaction in transactions %}
+                          {% if transaction.status == "success" or transaction.status == "pending" %}
+  {% if transaction.kind == "capture" or transaction.kind == "sale" %}
+    {% if transaction.payment_details.gift_card_last_four_digits %}
+      <img src="{{ transaction.payment_details.type | downcase | replace: '_', '-'  | payment_type_img_url }}" class="customer-info__item-credit" height="24">
+      ending with {{ transaction.payment_details.gift_card_last_four_digits }}<br>
+    {% elsif transaction.payment_details.type == "shop_pay_installments" and transaction.payment_details.credit_card_company == "unknown" %}
+      <img src="{{ 'notifications/shop-pay.svg' | shopify_asset_url  }}" class="customer-info__item-shop-pay">
+      <br>
+      <span>Paid with Shop Pay installments</span><br>
+    {% elsif transaction.payment_details.credit_card_company %}
+      <img src="{{ transaction.payment_details.credit_card_company | payment_icon_png_url  }}" class="customer-info__item-credit" height="24" alt="{{ transaction.payment_details.credit_card_company }}">
+      <span>ending with {{ transaction.payment_details.credit_card_last_four_digits }}</span><br>
+    {% elsif transaction.gateway_display_name == "Gift card" %}
+      {% if order.attributes.follett_giftcards %}
+  {%- if follett_giftcards_rendered != true -%}
+    {% assign follett_giftcards_rendered = true %}
+  {%- endif -%}
+
+{% else %}
+  <img src="{{ transaction.gateway_display_name | downcase | replace: ' ', '-'  | payment_type_img_url }}" class="customer-info__item-credit" height="24">
+  ending with {{ transaction.payment_details.gift_card.last_four_characters | upcase }}<br>
+    &emsp;&emsp;&emsp;&nbsp;Gift card balance - <b>{{ transaction.payment_details.gift_card.balance |  money }}</b>
+{% endif %}
+
+    {% elsif transaction.gateway_display_name != "Shop Cash" and transaction.gateway != "shop_offer" %}
+      {{ transaction.gateway_display_name }}<br>
+    {% endif %}
+  {% elsif transaction.kind == "authorization" and transaction.gateway_display_name == "Shop Cash" %}
+    <span>Shop Cash</span><br>
+  {% endif %}
+{% endif %}
+
+
+                        {% endfor %}
+                      {% endif %}
+                    </p>
+                  </td>
+                {% endif %}
+              </tr>
+              <tr>
+                {% if requires_shipping and shipping_address %}
+                  {% if shipping_method %}
+                    <td class="customer-info__item">
+                      <h4>Shipping method</h4>
+                        <p>
+                          {% if delivery_promise_branded_shipping_line %}
+                            {{ delivery_promise_branded_shipping_line }}
+                          {% else %}
+                            {{ shipping_method.title }}
+                          {% endif %}
+                        </p>
+                    </td>
+                  {% endif %}
+                {% endif %}
+              </tr>
+            </table>
+
+       <table class="row">
+              <tr>
+                {% if attribute.gift_message %}
+                  <td class="customer-info__item">
+                    <h4>Gift message</h4>
+                    <p>
+                      {{ attribute.gift_message }}
+                    </p>
+                  </td>
+                {% endif %}
+              </tr>
+            </table>
+
+            <table class="row">
+              <tr>
+                {% if attribute.special_instructions %}
+                  <td class="customer-info__item">
+                    <h4>Special instructions</h4>
+                    <p>
+                      {{ attribute.special_instructions }}
+                    </p>
+                  </td>
+                {% endif %}
+              </tr>
+            </table>
+
+
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+
+
+<!-- BEGIN BANNER AD BLOCK (FM-6593) -->
+{% assign ad_desktop_img  = shop.metafields.custom.email_ad_desktop %}
+{% assign ad_desktop_link = shop.metafields.custom.email_ad_desktop_url %}
+{% assign ad_mobile_img   = shop.metafields.custom.email_ad_mobile %}
+{% assign ad_mobile_link  = shop.metafields.custom.email_ad_mobile_url %}
+
+{% comment %} Mobile falls back to the desktop creative when not configured {% endcomment %}
+{% if ad_mobile_img == blank %}{% assign ad_mobile_img = ad_desktop_img %}{% endif %}
+{% if ad_mobile_link == blank %}{% assign ad_mobile_link = ad_desktop_link %}{% endif %}
+
+{% comment %} QA PLACEHOLDERS - REMOVE BEFORE GO-LIVE {% endcomment %}
+{% if ad_desktop_img == blank %}{% assign ad_desktop_img = 'https://placehold.co/300x250' %}{% endif %}
+{% if ad_mobile_img  == blank %}{% assign ad_mobile_img  = 'https://placehold.co/320x50' %}{% endif %}
+
+{% if ad_desktop_img != blank %}
+<table class="row section">
+  <tr>
+    <td class="section__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td align="center" style="padding: 8px 0 16px 0;">
+
+              <div class="ad-banner__desktop">
+                {% if ad_desktop_link != blank %}<a href="{{ ad_desktop_link }}" target="_blank" style="text-decoration:none;border:0;">{% endif %}
+                  <img src="{{ ad_desktop_img }}" alt="Advertisement" width="300" height="250"
+                       style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;width:300px;height:250px;">
+                {% if ad_desktop_link != blank %}</a>{% endif %}
+              </div>
+
+              <div class="ad-banner__mobile" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">
+                {% if ad_mobile_link != blank %}<a href="{{ ad_mobile_link }}" target="_blank" style="text-decoration:none;border:0;">{% endif %}
+                  <img src="{{ ad_mobile_img }}" alt="Advertisement" width="320" height="50"
+                       style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;width:320px;height:50px;">
+                {% if ad_mobile_link != blank %}</a>{% endif %}
+              </div>
+
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+{% endif %}
+<!-- END BANNER AD BLOCK (FM-6593) -->
+
+
+<!-- Contact section -->
+
+<table class="row footer">
+  <tr>
+    <td class="footer__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td>
+              <h4>Contact Information</h4>
+            </td>
+            <td>
+              <h4>Return Policy</h4>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <p class="customer-info__item-content">
+                {% if shop.name -%}
+                  {{- shop.name -}}
+                  <br>
+                {% endif %}
+                {% if shop.address.street -%}
+                  {{- shop.address.street -}}
+                  <br>
+                {% endif %}
+                {% if shop.address.city %}{{ shop.address.city }}{% endif -%}
+                {%- if shop.address.province_code %}, {{ shop.address.province_code }}{% endif %}
+                {% if shop.address.zip -%}
+                  {{- shop.address.zip -}}
+                  <br>
+                {% endif %}
+                {% if shop.phone and shop.phone != blank -%}
+                  Main number: {{ shop.phone -}}
+                  <br>
+                {% endif %}
+                {% if shop.email -%}
+                  Email: <a href="mailto:{{ shop.email }}">{{ shop.email }}</a>
+                {%- endif %}
+              </p>
+            </td>
+            <td valign="top">
+              {% if shop.url %}
+                <p>View Our <a href="{{ shop.url }}/pages/faq-online-return-policy">return policy</a></p>
+                <br>
+                <h4>Order Status</h4>
+                <p>View Your <a href="{{ shop.url }}/account/orders">order status</a></p>
+              {% endif %}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+
+<!-- Customer Support Section -->
+<table class="row footer">
+  <tr>
+    <td class="footer__cell">
+      <center>
+        <table class="container">
+          <tr>
+            <td>
+              <p class="disclaimer__subtext">
+                If you have any questions, reply to this email
+                {%- if shop.email %}
+                  or contact us at <a href="mailto:{{ shop.email }}">{{ shop.email }}</a>
+                {%- endif %}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </center>
+    </td>
+  </tr>
+</table>
+
+<!-- Spacer -->
+<img src="{{ 'notifications/spacer.png' | shopify_asset_url }}" class="spacer" height="1">
+
+
+        </td>
+      </tr>
+    </table>
+{% endunless %}
+
+  </body>
+</html>
+
+{%- if billing_address.country_code == 'DE' or billing_address.country_code == 'DK' -%}
+  {%- if shop.terms_of_service.body != blank -%}
+    {{ shop.terms_of_service | attach_as_pdf: "Terms of service" }}
+  {%- endif -%}
+
+  {%- if shop.refund_policy.body != blank -%}
+    {{ shop.refund_policy | attach_as_pdf: "Refund policy" }}
+  {%- endif -%}
+{%- endif -%}

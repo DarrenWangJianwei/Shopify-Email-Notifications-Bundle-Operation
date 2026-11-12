@@ -1,0 +1,5 @@
+node_modules/
+.private/
+artifacts/
+config/local.json
+work/

@@ -1,0 +1,20 @@
+{
+  "adapterValidated": false,
+  "operator": "REPLACE with accountable operator",
+  "version": "notifications-2026-11-12-v1",
+  "concurrency": 1,
+  "intervalMs": 5000,
+  "stores": [{"id":"example-store","wave":"pilot","identityText":"REPLACE with visible store domain","templates":{"order-confirmation":"/store/example-store/email_templates/order_confirmation/edit"}}],
+  "templates": [{"id":"order-confirmation","subject":"templates/order-confirmation.subject.txt","body":"templates/order-confirmation.liquid"}],
+  "adapter": {
+    "edit": null,
+    "bodyType": "codemirror",
+    "identity": "text=\"{identity}\"",
+    "identityText": "{store}",
+    "title": "role=heading[name=\"Edit Order confirmation\"]",
+    "titles": {"order-confirmation":"Edit Order confirmation"},
+    "subject": "input[REPLACE]",
+    "body": ".cm-editor .cm-content[contenteditable=\"true\"]",
+    "save": "button[data-save-bar-action=\"save\"]"
+  }
+}
