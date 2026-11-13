@@ -79,7 +79,14 @@ export class Editor {
   await this.guard(store,template);
   await (await this.one(this.c.adapter.subject)).fill(value.subject);
   await this.replaceBody(await this.body(),value.body);
-  if(!same(await this.read(),value)) throw Error('Editor readback mismatch; changes were not saved');
+  const readback=await this.read();
+  if(!same(readback,value)) {
+   const fields=(['subject','body'] as const).filter(field=>readback[field]!==value[field]).map(field=>{
+    const lineEndingsOnly=readback[field].replace(/\r\n/g,'\n')===value[field].replace(/\r\n/g,'\n');
+    return `${field}: expected ${value[field].length} characters, read ${readback[field].length}${lineEndingsOnly?' (CRLF/LF difference; save the local file with LF line endings)':''}`;
+   });
+   throw Error(`Editor readback mismatch; changes were not saved. ${fields.join('; ')}`);
+  }
   await this.guard(store,template);
   const save=await this.one(this.c.adapter.save);
   await save.click();
