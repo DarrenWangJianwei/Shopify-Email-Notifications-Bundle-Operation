@@ -17,7 +17,10 @@ const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,80}$/);
 export const configSchema = z.object({
  adapterValidated:z.boolean(), operator:z.string().min(2), version:id,
  concurrency:z.number().int().min(1).max(2), intervalMs:z.number().int().min(3000),
- stores:z.array(z.object({id,wave:id,identityText:z.string().min(1).optional(),templates:z.record(z.string())}).strict()).min(1),
+ stores:z.array(z.object({id,wave:id,identityText:z.string().min(1).optional(),templates:z.record(z.string())}).strict().transform(store=>({
+  ...store,templates:Object.fromEntries(Object.entries(store.templates).map(([key,path])=>[key,
+   path.startsWith('/email_templates/') || path.startsWith('/settings/notifications/') ? `/store/${store.id}${path}` : path]))
+ }))).min(1),
  templates:z.array(z.object({id,subject:z.string(),body:z.string()}).strict()).min(1),
  adapter:z.object({edit:z.string().nullable(),identity:z.string(),identityText:z.string(),title:z.string(),titles:z.record(z.string()),subject:z.string(),body:z.string(),save:z.string(),bodyType:z.enum(['textarea','codemirror']).default('textarea')}).strict()
 }).strict().superRefine((c,ctx)=>{

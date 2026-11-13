@@ -27,6 +27,14 @@ test('configuration refuses uncalibrated adapters, cross-store routes and excess
  stores:[{id:'store-a',wave:'pilot',templates:{order:'/store/store-a/settings/notifications/order'}}],templates:[{id:'order',subject:'s.txt',body:'b.liquid'}],
  adapter:{edit:'button',identity:'.identity',identityText:'{store}',title:'h1',titles:{order:'Order'},subject:'input',body:'textarea',save:'button'}};
  assert.equal(configSchema.safeParse(valid).success,true);
+ const short=configSchema.parse({...valid,stores:[{id:'store-a',wave:'pilot',templates:{order:'/email_templates/order_confirmation/edit'}},{id:'store-b',wave:'pilot',templates:{order:'/email_templates/order_confirmation/edit'}}]});
+ assert.equal(short.stores[0].templates.order,'/store/store-a/email_templates/order_confirmation/edit');
+ assert.equal(short.stores[1].templates.order,'/store/store-b/email_templates/order_confirmation/edit');
+ const full=configSchema.parse({...valid,stores:short.stores});
+ assert.equal(hash(full),hash(short),'full and short routes must produce identical effective config hashes');
+ for(const path of ['/email_templates/../edit','/email_templates/%2e%2e/edit','/email_templates/order_confirmation/edit?x=1','//evil.example/email_templates/order/edit']) {
+  assert.equal(configSchema.safeParse({...valid,stores:[{id:'store-a',wave:'pilot',templates:{order:path}}]}).success,false);
+ }
  const unvalidated=configSchema.parse({...valid,adapterValidated:false});
  assert.doesNotThrow(()=>requireValidated(unvalidated,'login'));
  assert.doesNotThrow(()=>requireValidated(unvalidated,'calibrate'));

@@ -65,15 +65,16 @@ try {
   await context.storageState({path:auth,indexedDB:true});await audit('session_saved');
  } else if(command==='calibrate') {
   const stores=c.stores.filter(s=>s.wave===waveOrPlan);
-  if(stores.length!==1) throw Error('Calibration requires a wave containing exactly one store');
+  if(!stores.length) throw Error('Empty calibration wave');
   browser=await chromium.launch({headless:false});
   const context=await browser.newContext({storageState:auth});
   try {
    const page=await context.newPage();page.setDefaultTimeout(15000);
    let blocked=false;
    page.on('response',r=>{if(new URL(r.url()).hostname==='admin.shopify.com' && [401,403,429].includes(r.status())) blocked=true;});
-   const editor=new Editor(page,c), store=stores[0];
-   for(const template of c.templates) {
+   const editor=new Editor(page,c);
+   for(const store of stores) for(const template of c.templates) {
+    if(blocked) throw Error('Calibration stopped after authentication, permission or rate-limit response');
     const first=await editor.load(store.id,template.id);
     const second=await editor.read();
     if(blocked || !same(first,second)) throw Error('Calibration blocked or unstable full-document read');
