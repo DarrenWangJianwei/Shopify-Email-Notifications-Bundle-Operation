@@ -47,7 +47,7 @@ Login and the read-only `calibrate` command are permitted with `adapterValidated
 2. Inventory all stores explicitly; never discover stores from an unreviewed account list during deployment. Each `id` is the exact admin store handle. Each store has a `wave` and a map from logical notification ID to the exact notification detail pathname observed in that store. Routes may use `/store/<id>/settings/notifications/...` or `/store/<id>/email_templates/<notification>/edit`. The store prefix is always checked. Do not guess Shopify notification slug mappings. Include order confirmation, shipping confirmation/update, cancellation, refund, and every other notification required as separate entries in `templates`, route maps and title guards.
 3. Replace template files with your complete reviewed Liquid/HTML and subjects. The example is intentionally unusable. Files are loaded exactly, including trailing newline. Do not append a newline to a subject unless intended. All selected stores receive identical source; branding and Liquid may still render differently per store.
 4. On an authorized test store, inspect visible controls using Playwright Inspector or browser accessibility tools. Replace selectors, exact notification titles and store identity guard. `identityText` supports `{store}`; each store may override it with its own `identityText`. The identity selector supports `{identity}` for that expected text. Choose a unique visible store identity. Set `adapterValidated:true` only after calibration. Do not weaken guards just to pass a run.
-5. The adapter supports INPUT subjects with either TEXTAREA bodies (`bodyType: "textarea"`) or CodeMirror 6 contenteditable bodies (`bodyType: "codemirror"`). Set `edit: null` for a direct editor URL; otherwise the configured Edit code control is clicked. CodeMirror uses Select All plus synthetic DOM copy/paste events handled by the editor to serialize and replace the full document, without the OS clipboard or private model access. Unsupported or unhandled events stop the operation. CodeMirror concurrency must be 1. See [CALIBRATION.md](CALIBRATION.md) for your pilot configuration and read-only calibration commands.
+5. The adapter supports INPUT subjects with either TEXTAREA bodies (`bodyType: "textarea"`) or CodeMirror 6 contenteditable bodies (`bodyType: "codemirror"`). Every configured route must open the editor directly. The adapter does not click Edit code and has no `edit` configuration field. CodeMirror uses Select All plus synthetic DOM copy/paste events handled by the editor to serialize and replace the full document, without the OS clipboard or private model access. Unsupported or unhandled events stop the operation. CodeMirror concurrency must be 1. See [CALIBRATION.md](CALIBRATION.md) for your pilot configuration and read-only calibration commands.
 
 The configuration is strict, rejects placeholders and duplicate IDs, and caps concurrency at 2. Start at 1. `intervalMs` is a global minimum between scheduled navigation jobs and post-save verification navigations (minimum 3 seconds); it is not a limit on Shopify's background requests or every click. Confirm acceptable pacing with Shopify. Each template runs sequentially within a worker, with no automatic write retry. A failure stops new work; an already active worker may finish its current operation.
 
@@ -128,3 +128,30 @@ The project is an operational baseline requiring live calibration, not a prevali
 The former custom `authorization` configuration field has been removed. It was bookkeeping, not Shopify authentication or a reliable permission check. Remove it from older configs. This schema change changes configuration hashes; regenerate plans and pilot sign-offs rather than reusing older ones.
 
 Store template paths may omit the store prefix: `"order-confirmation": "/email_templates/order_confirmation/edit"`. The configuration loader prepends `/store/<id>` separately for each store and validates the resulting route. Existing full paths are also accepted. Both forms produce the same effective configuration hash.
+
+Store identity configuration: set `identityText` on each store and use `adapter.identity: text="{identity}"`. The old shared `adapter.identityText` is optional for compatibility and is omitted from the supplied configs. A store without its own identity or an explicit legacy fallback is rejected. Removing the old field changes the configuration hash; regenerate any older plans before using plan-based commands.
+
+## Artifact folders by store
+
+Each new run groups template-specific files by store:
+
+```text
+artifacts/<run>/
+  9975-p3-qa-store-2/
+    order-confirmation.backup.json
+    order-confirmation.before.subject.txt
+    order-confirmation.before.body.liquid
+    order-confirmation.recovery-plan.json
+    shipping-confirmation.backup.json
+    ...
+  bkstr-9916/
+    ...
+  bkstr-9975/
+    ...
+  audit.jsonl
+  plan.json
+  receipt.json
+  release.json
+```
+
+The store folders also hold calibration and plan/deploy backups. Shared records stay at run level. Recovery plans can still be supplied directly to rollback-plan using their new paths. Existing run records are left in their original layout.

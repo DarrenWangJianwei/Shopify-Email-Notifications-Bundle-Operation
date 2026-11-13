@@ -13,7 +13,8 @@ export class Editor {
   const url=new URL(this.page.url());
   if(url.origin!=='https://admin.shopify.com') throw Error('Saved session is not signed into Shopify admin (redirected away from admin). Run login again in the browser opened by this project.');
   if(!s || url.origin!=='https://admin.shopify.com' || url.pathname!==s.templates[template] || url.search || url.hash) throw Error('Wrong store, route, login or challenge');
-  const expected=s.identityText ?? this.c.adapter.identityText.replace('{store}',store);
+  const expected=s.identityText ?? this.c.adapter.identityText?.replace('{store}',store);
+  if(!expected) throw Error(`Missing identityText for store ${store}`);
   const selector=this.c.adapter.identity.replace('{identity}',expected).replace('{store}',store);
   if((await (await this.one(selector)).innerText()).trim()!==expected) throw Error('Store identity mismatch');
   const actualTitle=(await (await this.one(this.c.adapter.title)).innerText()).trim();
@@ -25,10 +26,6 @@ export class Editor {
   const response=await this.page.goto('https://admin.shopify.com'+route,{waitUntil:'domcontentloaded'});
   if(!response?.ok()) throw Error('Navigation failed; stop rather than retry');
   await this.guard(store,template);
-  if(this.c.adapter.edit!==null) {
-   await (await this.one(this.c.adapter.edit)).click();
-   await this.guard(store,template);
-  }
   return this.read();
  }
  private async body() {

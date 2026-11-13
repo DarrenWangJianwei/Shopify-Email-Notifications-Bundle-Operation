@@ -78,9 +78,9 @@ try {
     const first=await editor.load(store.id,template.id);
     const second=await editor.read();
     if(blocked || !same(first,second)) throw Error('Calibration blocked or unstable full-document read');
-    await durable(resolve(runDir,`${store.id}-${template.id}.calibration.json`),first);
-    await durableText(resolve(runDir,`${store.id}-${template.id}.body.liquid`),first.body);
-    await durableText(resolve(runDir,`${store.id}-${template.id}.subject.txt`),first.subject);
+    await durable(resolve(runDir,store.id,`${template.id}.calibration.json`),first);
+    await durableText(resolve(runDir,store.id,`${template.id}.body.liquid`),first.body);
+    await durableText(resolve(runDir,store.id,`${template.id}.subject.txt`),first.subject);
     await audit('calibration_read',{store:store.id,template:template.id,contentHash:hash(first),bodyCharacters:first.body.length});
     console.log(`${store.id}/${template.id}: ${first.body.length} body characters; review calibration.json against a manual full copy.`);
     await new Promise(r=>setTimeout(r,c.intervalMs));
@@ -114,7 +114,7 @@ try {
    for(const store of stores) for(const t of c.templates) {
     if(entries.length) await throttle();
     const result=await updateEntry(editor,store.id,t.id,targets.get(t.id)!,async entry=>{
-     const prefix=resolve(runDir,`${entry.store}-${entry.template}`);
+     const prefix=resolve(runDir,entry.store,entry.template);
      await durable(prefix+'.backup.json',entry);
      await durableText(prefix+'.before.subject.txt',entry.before.subject);
      await durableText(prefix+'.before.body.liquid',entry.before.body);
@@ -167,13 +167,13 @@ try {
      if(stopped) throw Error('Authentication, permission or rate-limit response');
      if(command==='plan') {
       const e={...job,before,target:desired.get(job.template)!};entries.push(e);
-      await durable(resolve(runDir,`${job.store}-${job.template}.backup.json`),e);
+      await durable(resolve(runDir,job.store,`${job.template}.backup.json`),e);
       await audit('planned',{store:job.store,template:job.template,beforeHash:hash(before),targetHash:hash(e.target)});
      } else {
       const e=job as Entry;
       if(command==='verify') {if(!same(before,e.target)) throw Error('Verification mismatch');}
       else if(decision(before,e.before,e.target)==='write') {
-       await durable(resolve(runDir,`${e.store}-${e.template}.backup.json`),{...e,before});
+       await durable(resolve(runDir,e.store,`${e.template}.backup.json`),{...e,before});
        await audit('write_intent',{store:e.store,template:e.template,beforeHash:hash(before),targetHash:hash(e.target)});
        // Re-read just before fill; operational edit freeze still required (UI has no CAS).
        if(!same(await editor.read(),before) || stopped) throw Error('Editor changed or breaker open');

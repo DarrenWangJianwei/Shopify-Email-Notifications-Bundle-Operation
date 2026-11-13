@@ -10,7 +10,7 @@ test('real virtualized CodeMirror: full reads, direct navigation, save/reload an
  const c=configSchema.parse({adapterValidated:true,operator:'Test',version:'test-v1',concurrency:1,intervalMs:5000,
   stores:[{id:'bkstr-9975',wave:'pilot',identityText:'9975.qa-bkstr.com',templates:{'order-confirmation':'/store/bkstr-9975/email_templates/order_confirmation/edit'}}],
   templates:[{id:'order-confirmation',subject:'subject.txt',body:'body.liquid'}],
-  adapter:{edit:null,bodyType:'codemirror',identity:'.identity',identityText:'unused',title:'role=heading[name="Edit Order confirmation"]',titles:{'order-confirmation':'Edit Order confirmation'},subject:'#subject',body:'.cm-editor .cm-content[contenteditable="true"]',save:'button[data-save-bar-action="save"]'}});
+  adapter:{bodyType:'codemirror',identity:'.identity',title:'role=heading[name="Edit Order confirmation"]',titles:{'order-confirmation':'Edit Order confirmation'},subject:'#subject',body:'.cm-editor .cm-content[contenteditable="true"]',save:'button[data-save-bar-action="save"]'}});
  const bundle=await build({stdin:{contents:`
  import {EditorView,keymap} from '@codemirror/view';
  import {EditorState} from '@codemirror/state';

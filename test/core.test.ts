@@ -25,8 +25,13 @@ test('backup cannot overwrite earlier recovery data',async()=>{
 test('configuration refuses uncalibrated adapters, cross-store routes and excessive concurrency',()=>{
  const valid={adapterValidated:true,operator:'Operator',version:'v1',concurrency:1,intervalMs:5000,
  stores:[{id:'store-a',wave:'pilot',templates:{order:'/store/store-a/settings/notifications/order'}}],templates:[{id:'order',subject:'s.txt',body:'b.liquid'}],
- adapter:{edit:'button',identity:'.identity',identityText:'{store}',title:'h1',titles:{order:'Order'},subject:'input',body:'textarea',save:'button'}};
+ adapter:{identity:'.identity',identityText:'{store}',title:'h1',titles:{order:'Order'},subject:'input',body:'textarea',save:'button'}};
  assert.equal(configSchema.safeParse(valid).success,true);
+ const {identityText:legacyFallback,...adapterWithoutFallback}=valid.adapter;
+ const perStore={...valid,adapter:adapterWithoutFallback,stores:[{...valid.stores[0],identityText:'store-a.myshopify.com'}]};
+ assert.equal(configSchema.safeParse(perStore).success,true);
+ assert.equal(configSchema.safeParse({...valid,adapter:adapterWithoutFallback}).success,false,'a missing store identity must still fail validation');
+
  const short=configSchema.parse({...valid,stores:[{id:'store-a',wave:'pilot',templates:{order:'/email_templates/order_confirmation/edit'}},{id:'store-b',wave:'pilot',templates:{order:'/email_templates/order_confirmation/edit'}}]});
  assert.equal(short.stores[0].templates.order,'/store/store-a/email_templates/order_confirmation/edit');
  assert.equal(short.stores[1].templates.order,'/store/store-b/email_templates/order_confirmation/edit');

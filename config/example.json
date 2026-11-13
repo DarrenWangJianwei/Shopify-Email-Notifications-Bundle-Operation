@@ -22,10 +22,8 @@
     }
   ],
   "adapter": {
-    "edit": null,
     "bodyType": "codemirror",
     "identity": "text=\"{identity}\"",
-    "identityText": "{store}",
     "title": "role=heading[name=\"Edit Order confirmation\"]",
     "titles": {
       "order-confirmation": "Edit Order confirmation"
