@@ -8,7 +8,6 @@
     {
       "id": "example-store",
       "wave": "pilot",
-      "identityText": "REPLACE with visible store domain",
       "templates": {
         "order-confirmation": "/email_templates/order_confirmation/edit"
       }
@@ -23,7 +22,6 @@
   ],
   "adapter": {
     "bodyType": "codemirror",
-    "identity": "text=\"{identity}\"",
     "title": "role=heading[name=\"Edit Order confirmation\"]",
     "titles": {
       "order-confirmation": "Edit Order confirmation"

@@ -17,16 +17,15 @@ const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,80}$/);
 export const configSchema = z.object({
  adapterValidated:z.boolean(), operator:z.string().min(2), version:id,
  concurrency:z.number().int().min(1).max(2), intervalMs:z.number().int().min(3000),
- stores:z.array(z.object({id,wave:id,identityText:z.string().min(1).optional(),templates:z.record(z.string())}).strict().transform(store=>({
+ stores:z.array(z.object({id,wave:id,templates:z.record(z.string())}).strict().transform(store=>({
   ...store,templates:Object.fromEntries(Object.entries(store.templates).map(([key,path])=>[key,
    path.startsWith('/email_templates/') || path.startsWith('/settings/notifications/') ? `/store/${store.id}${path}` : path]))
  }))).min(1),
  templates:z.array(z.object({id,subject:z.string(),body:z.string()}).strict()).min(1),
- adapter:z.object({identity:z.string(),identityText:z.string().min(1).optional(),title:z.string(),titles:z.record(z.string()),subject:z.string(),body:z.string(),save:z.string(),bodyType:z.enum(['textarea','codemirror']).default('textarea')}).strict()
+ adapter:z.object({title:z.string(),titles:z.record(z.string()),subject:z.string(),body:z.string(),save:z.string(),bodyType:z.enum(['textarea','codemirror']).default('textarea')}).strict()
 }).strict().superRefine((c,ctx)=>{
  for(const list of [c.stores,c.templates]) if(new Set(list.map(x=>x.id)).size!==list.length) ctx.addIssue({code:'custom',message:'Duplicate IDs'});
  if(JSON.stringify(c).includes('REPLACE')) ctx.addIssue({code:'custom',message:'Replace all placeholders'});
- for(const s of c.stores) if(!s.identityText && !c.adapter.identityText) ctx.addIssue({code:'custom',message:`Missing identityText for store ${s.id}`});
  for(const s of c.stores) for(const t of c.templates) {
   const p=s.templates[t.id];
   if(!validRoute(s.id,p)) ctx.addIssue({code:'custom',message:`Invalid notification route ${s.id}/${t.id}`});

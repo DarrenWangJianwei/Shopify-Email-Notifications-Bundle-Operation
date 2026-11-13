@@ -9,6 +9,6 @@ TypeScript strict check and all eleven automated tests passed, including the sin
 - Exclusive backups preserve original recovery data.
 - Login/read-only calibration allowed before validation; deployment stays blocked.
 - Direct routes accept only the configured store and reject encoded/traversal/query variants.
-- A real local CodeMirror fixture with 4,000 lines verifies offscreen content, Unicode, trailing blank lines, direct editor navigation, full replacement, save/reload and rollback. It also checks failed readback never saves, wrong identity blocks writes, and unhandled copy events fail closed. The heading is inside an open shadow root.
+- A real local CodeMirror fixture with 4,000 lines verifies offscreen content, Unicode, trailing blank lines, direct editor navigation, full replacement, save/reload and rollback. It also checks failed readback never saves, wrong store URL and wrong notification title block writes, and unhandled copy events fail closed. The heading is inside an open shadow root.
 
 All fixture requests are intercepted locally. No Shopify stores were accessed or modified. Live SSO/MFA, actual Shopify editor events, Save-bar completion and rendered emails still require pilot validation. See CALIBRATION.md.

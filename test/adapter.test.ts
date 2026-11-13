@@ -8,9 +8,9 @@ import { configSchema } from '../src/core.js';
 test('real virtualized CodeMirror: full reads, direct navigation, save/reload and rollback',async()=>{
  const initial={subject:'Order {{name}} confirmed',body:Array.from({length:4000},(_,i)=>`  line ${i}: {{ order.name }} — 日本語`).join('\n')+'\n\n'};
  const c=configSchema.parse({adapterValidated:true,operator:'Test',version:'test-v1',concurrency:1,intervalMs:5000,
-  stores:[{id:'bkstr-9975',wave:'pilot',identityText:'9975.qa-bkstr.com',templates:{'order-confirmation':'/store/bkstr-9975/email_templates/order_confirmation/edit'}}],
+  stores:[{id:'bkstr-9975',wave:'pilot',templates:{'order-confirmation':'/store/bkstr-9975/email_templates/order_confirmation/edit'}}],
   templates:[{id:'order-confirmation',subject:'subject.txt',body:'body.liquid'}],
-  adapter:{bodyType:'codemirror',identity:'.identity',title:'role=heading[name="Edit Order confirmation"]',titles:{'order-confirmation':'Edit Order confirmation'},subject:'#subject',body:'.cm-editor .cm-content[contenteditable="true"]',save:'button[data-save-bar-action="save"]'}});
+  adapter:{bodyType:'codemirror',title:'role=heading[level=1]',titles:{'order-confirmation':'Edit Order confirmation'},subject:'#subject',body:'.cm-editor .cm-content[contenteditable="true"]',save:'button[data-save-bar-action="save"]'}});
  const bundle=await build({stdin:{contents:`
  import {EditorView,keymap} from '@codemirror/view';
  import {EditorState} from '@codemirror/state';
@@ -35,7 +35,7 @@ test('real virtualized CodeMirror: full reads, direct navigation, save/reload an
    const url=new URL(route.request().url());
    if(url.origin!=='https://admin.shopify.com') return route.abort();
    if(url.pathname==='/fixture.js') return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
-   if(url.pathname===c.stores[0].templates['order-confirmation']) return route.fulfill({contentType:'text/html',body:'<div class="identity">9975.qa-bkstr.com</div><div id="heading"></div><input id="subject"><div id="editor"></div><button hidden data-save-bar-action="save">Save</button><script src="/fixture.js"></script>'});
+   if(url.pathname===c.stores[0].templates['order-confirmation']) return route.fulfill({contentType:'text/html',body:'<div id="heading"></div><input id="subject"><div id="editor"></div><button hidden data-save-bar-action="save">Save</button><script src="/fixture.js"></script>'});
    return route.abort();
   });
   const editor=new Editor(page,c);
@@ -52,8 +52,13 @@ test('real virtualized CodeMirror: full reads, direct navigation, save/reload an
   await assert.rejects(editor.write('bkstr-9975','order-confirmation',target),/readback mismatch/);
   assert.equal(await page.locator('body').getAttribute('data-saves'),null,'mismatched content must not save');
   assert.deepEqual(await editor.load('bkstr-9975','order-confirmation'),initial,'unsaved changes must not persist');
-  await page.locator('.identity').evaluate(e=>e.textContent='Wrong store');
-  await assert.rejects(editor.write('bkstr-9975','order-confirmation',target),/identity mismatch/);
+  const correctPath=c.stores[0].templates['order-confirmation'];
+  await page.evaluate(()=>history.replaceState({},'', '/store/wrong-store/email_templates/order_confirmation/edit'));
+  await assert.rejects(editor.write('bkstr-9975','order-confirmation',target),/Wrong store/);
+  await page.evaluate(path=>history.replaceState({},'',path),correctPath);
+  await page.getByRole('heading',{level:1}).evaluate(e=>e.textContent='Edit Wrong notification');
+  await assert.rejects(editor.write('bkstr-9975','order-confirmation',target),/Notification title mismatch/);
+  await page.getByRole('heading',{level:1}).evaluate(e=>e.textContent='Edit Order confirmation');
   await page.locator('.cm-content').evaluate(e=>e.addEventListener('copy',event=>event.stopImmediatePropagation(),{capture:true}));
   await assert.rejects(editor.read(),/did not handle full-document copy/);
  } finally {await browser.close();}
