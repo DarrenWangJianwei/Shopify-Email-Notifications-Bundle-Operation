@@ -3,3 +3,9 @@ node_modules/
 artifacts/
 config/local.json
 work/
+
+dist/
+.env
+.env.*
+!.env.railway.example
+config/railway.json

@@ -1,0 +1,132 @@
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { mkdir, open, rename, stat, unlink } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { configSchema, durable, durableText, hash, json, same, type Config } from '../src/core.js';
+import { Editor } from '../src/adapter.js';
+
+export type Status={phase:'idle'|'starting'|'login'|'reading';message:string;run?:string;lastRead?:{store:string;template:string;bodyCharacters:number}[]};
+export interface Operations {
+ status():Status;
+ stores():{id:string;templates:string[]}[];
+ startLogin(store:string):Promise<void>;
+ saveLogin():Promise<void>;
+ cancelLogin():Promise<void>;
+ startRead(store:string):Promise<void>;
+ shutdown():Promise<void>;
+}
+export class Worker implements Operations {
+ private current:Status={phase:'idle',message:'Ready. Hosted proof of concept: automatic reads only.'};
+ private browser?:Browser;private context?:BrowserContext;private page?:Page;
+ private lease?:Awaited<ReturnType<typeof open>>;
+ private timer?:ReturnType<typeof setTimeout>;
+ private loginStore?:string;
+ private background?:Promise<void>;
+ private closing=false;
+ private constructor(private c:Config,private dataDir:string,private headless:boolean) {}
+ static async create(configFile:string,dataDir:string,headless=false) {
+  const c=configSchema.parse(await json(configFile));
+  if(c.concurrency!==1) throw Error('Hosted proof of concept requires concurrency 1');
+  await mkdir(resolve(dataDir,'.private'),{recursive:true,mode:0o700});
+  await mkdir(resolve(dataDir,'artifacts'),{recursive:true,mode:0o700});
+  // Fail startup if persistent storage is not writable.
+  const probe=resolve(dataDir,'.private',`.probe-${randomUUID()}`);
+  await durable(probe,{ok:true});await unlink(probe);
+  return new Worker(c,dataDir,headless);
+ }
+ status():Status {return structuredClone(this.current);}
+ stores() {return this.c.stores.map(s=>({id:s.id,templates:this.c.templates.map(t=>t.id)}));}
+ private assertStore(store:string) {if(!this.c.stores.some(s=>s.id===store)) throw Error('Unknown configured store');}
+ private authFile() {return resolve(this.dataDir,'.private/session.json');}
+ private lockFile() {return resolve(this.dataDir,'.private/operator.lock');}
+ private async acquire() {
+  if(this.closing || this.current.phase!=='idle') throw Error('Another operation is active');
+  this.current={phase:'starting',message:'Starting browser'};
+  try {
+   this.lease=await open(this.lockFile(),'wx',0o600);
+   await this.lease.writeFile(JSON.stringify({pid:process.pid,started:new Date().toISOString()}));await this.lease.sync();
+  } catch(error) {this.current={phase:'idle',message:'Could not acquire the operation lock. Check for another process or a stale lock.'};throw error;}
+ }
+ private async release() {
+  clearTimeout(this.timer);
+  try {await this.browser?.close();} finally {
+   this.browser=undefined;this.context=undefined;this.page=undefined;
+   if(this.lease) {await this.lease.close();this.lease=undefined;await unlink(this.lockFile());}
+  }
+ }
+ private async audit(event:string,details:object={}) {
+  const file=await open(resolve(this.dataDir,'artifacts','hosted-audit.jsonl'),'a',0o600);
+  try {await file.writeFile(JSON.stringify({time:new Date().toISOString(),operator:this.c.operator,event,...details})+'\n');await file.sync();} finally {await file.close();}
+ }
+ private async launch(session=false) {
+  this.browser=await chromium.launch({headless:this.headless,args:['--disable-dev-shm-usage','--window-size=1280,900']});
+  this.context=await this.browser.newContext({viewport:{width:1240,height:820},...(session?{storageState:this.authFile()}:{})});
+  this.page=await this.context.newPage();this.page.setDefaultTimeout(20000);
+ }
+ async startLogin(store:string) {
+  this.assertStore(store);await this.acquire();
+  try {
+   await this.launch();this.loginStore=store;
+   await this.page!.goto(`https://admin.shopify.com/store/${store}`,{waitUntil:'domcontentloaded',timeout:45000});
+   this.current={phase:'login',message:`Complete Shopify login/MFA in the remote browser, open ${store}, then Save session.`};
+   this.timer=setTimeout(()=>{void this.cancelLogin().catch(()=>{});},15*60*1000);this.timer.unref();
+   await this.audit('login_opened',{store});
+  } catch {await this.release();this.current={phase:'idle',message:'Could not open Shopify login. Check browser/server logs and try manually.'};throw Error(this.current.message);}
+ }
+ async saveLogin() {
+  if(this.current.phase!=='login' || !this.page || !this.context) throw Error('No login is active');
+  const url=new URL(this.page.url()),prefix=`/store/${this.loginStore}`;
+  if(url.origin!=='https://admin.shopify.com' || !(url.pathname===prefix || url.pathname.startsWith(prefix+'/'))) throw Error('Session not saved: complete login and open the selected Shopify store first');
+  const tmp=resolve(this.dataDir,'.private',`session-${randomUUID()}.tmp`);
+  await this.context.storageState({path:tmp,indexedDB:true});
+  const file=await open(tmp,'r+');try {await file.chmod(0o600);await file.sync();} finally {await file.close();}
+  await rename(tmp,this.authFile());
+  await this.audit('session_saved',{store:this.loginStore});await this.release();
+  this.current={phase:'idle',message:'Session saved on the server. Run a read-only check to validate reuse.'};
+ }
+ async cancelLogin() {
+  if(!['login','starting'].includes(this.current.phase)) throw Error('No login is active');
+  await this.release();this.current={phase:'idle',message:'Login browser closed.'};
+ }
+ async startRead(store:string) {
+  this.assertStore(store);await stat(this.authFile()).catch(()=>{throw Error('Sign into Shopify and save a server session first');});
+  await this.acquire();
+  this.current={phase:'reading',message:`Reading ${store}. No automatic edits or saves.`};
+  this.background=this.read(store).catch(()=>{});
+ }
+ private async read(store:string) {
+  const run=new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8);
+  const dir=resolve(this.dataDir,'artifacts',run,store);
+  const results:NonNullable<Status['lastRead']>=[];
+  let outcome:Status={phase:'idle',message:'Read stopped.',run};
+  try {
+   await this.audit('read_started',{store,run});await this.launch(true);
+   let blocked=false;
+   this.page!.on('response',r=>{if(new URL(r.url()).hostname==='admin.shopify.com' && [401,403,429].includes(r.status()))blocked=true;});
+   const editor=new Editor(this.page!,this.c);
+   for(const t of this.c.templates) {
+    if(blocked || this.closing) throw Error('Read stopped');
+    const first=await editor.load(store,t.id),second=await editor.read();
+    if(blocked || !same(first,second)) throw Error('Read blocked or unstable');
+    await durable(resolve(dir,t.id+'.calibration.json'),first);
+    await durableText(resolve(dir,t.id+'.body.liquid'),first.body);
+    await durableText(resolve(dir,t.id+'.subject.txt'),first.subject);
+    results.push({store,template:t.id,bodyCharacters:first.body.length});
+    await this.audit('template_read',{run,store,template:t.id,contentHash:hash(first)});
+    await new Promise(r=>setTimeout(r,this.c.intervalMs));
+   }
+   await durable(resolve(this.dataDir,'artifacts',run,'receipt.json'),{kind:'calibration',success:true,configHash:hash(this.c),store,results});
+   outcome={phase:'idle',message:'Read completed. Compare the captured content with a manual full copy before trusting the adapter.',run,lastRead:results};
+   await this.audit('read_completed',{store,run});
+  } catch {
+   // Browser errors can contain URLs with authentication parameters; do not return them.
+   outcome={phase:'idle',message:'Read failed. Session expiry, challenge, store access or selector mismatch may be responsible. Complete login manually; no saves were attempted.',run};
+   await this.audit('read_failed',{store,run});
+  } finally {await this.release();this.current=outcome;}
+ }
+ async shutdown() {
+  this.closing=true;await this.browser?.close();
+  if(this.background)await this.background;
+  await this.release();
+ }
+}

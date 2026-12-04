@@ -1,3 +1,7 @@
+## Railway hosted proof of concept
+
+See [RAILWAY.md](RAILWAY.md) for the password-protected hosted login and read-only capture workflow. The existing local CLI remains available.
+
 # Native Shopify notification rollout
 
 Editable Node.js / TypeScript / Playwright implementation. **Not validated against your Shopify admin. Do not launch against production until the authorization and adapter calibration below are complete.** No public notification-editing API is assumed; this uses visible admin controls only, with no private endpoint replay, credentials automation, CAPTCHA bypass, or stealth plugins.
