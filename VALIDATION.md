@@ -19,3 +19,7 @@ All fixture requests are intercepted locally. No Shopify stores were accessed or
 - All 15 tests passed, including real browser form sign-in, dashboard authentication/expiry, Origin/CSRF checks, artifact access controls, and authenticated WebSocket relay.
 - Docker image built successfully. Local container smoke test passed: health endpoint, dashboard login, noVNC connection displaying Shopify sign-in, manual-login cancellation, unauthenticated desktop rejection, and Node running as pwuser.
 - No Shopify credentials were entered and no Shopify templates were changed. Railway deployment and authenticated template capture from Railway remain pending account connection and manual sign-in.
+
+## Paired local workers
+
+Strict TypeScript and server build passed. The full suite of 27 tests passed; the affected native-helper and dashboard tests were rerun after interrupted-job handling changes. Tests cover single-use pairing, owner isolation, private bearer credentials, local store allowlists, update opt-in, local backups before saving, native helper polling/revocation, durable claims and no replay across service restart. The browser-free Docker image built and a local synthetic-worker container/restart smoke test passed. No real Shopify session was uploaded and no live Shopify templates were changed. Redeployment and manual local pairing/login are still required.

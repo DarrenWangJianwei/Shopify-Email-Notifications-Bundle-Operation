@@ -12,7 +12,8 @@
     "cli": "tsx src/cli.ts",
     "build:server": "tsc -p tsconfig.server.json",
     "start": "node dist/server/main.js",
-    "dev:server": "tsx server/main.ts"
+    "dev:server": "tsx server/main.ts",
+    "worker": "tsx agent/runner.ts"
   },
   "dependencies": {
     "playwright": "1.56.1",

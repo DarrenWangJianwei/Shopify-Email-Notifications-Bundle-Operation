@@ -1,6 +1,6 @@
-## Railway hosted proof of concept
+## Paired local browser workers
 
-See [RAILWAY.md](RAILWAY.md) for the password-protected hosted login and read-only capture workflow. The existing local CLI remains available.
+The Railway dashboard now sends jobs to your paired local computer. See [LOCAL_WORKER.md](LOCAL_WORKER.md) for pairing, local Shopify login, and updates. [RAILWAY.md](RAILWAY.md) covers deployment. No VNC or Shopify session upload is needed.
 
 # Native Shopify notification rollout
 

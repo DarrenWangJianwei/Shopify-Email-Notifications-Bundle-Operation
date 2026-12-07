@@ -1,14 +1,15 @@
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import { mkdir, open, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { configSchema, durable, durableText, hash, json, same, type Config } from '../src/core.js';
+import { configSchema, content, durable, durableText, hash, json, same, requireValidated, validateTemplateSource, type Config, type Content } from '../src/core.js';
+import { updateEntry, type UpdateEntry } from '../src/update.js';
 import { Editor } from '../src/adapter.js';
 import { parseSession, writeSession } from './session.js';
 import { diagnoseRead, type ReadContext } from './diagnostics.js';
 import { inspectFailedPage, captureFailureScreenshot } from './inspection.js';
 
-export type Status={phase:'idle'|'starting'|'login'|'reading';message:string;run?:string;lastRead?:{store:string;template:string;bodyCharacters:number}[]};
+export type Status={phase:'idle'|'starting'|'login'|'reading'|'updating';message:string;run?:string;resultCode?:'read_complete'|'read_failed'|'update_complete'|'update_failed';lastRead?:{store:string;template:string;bodyCharacters:number}[]};
 export interface Operations {
  status():Status;
  stores():{id:string;templates:string[]}[];
@@ -27,19 +28,21 @@ export class Worker implements Operations {
  private loginStore?:string;
  private background?:Promise<void>;
  private closing=false;
- private constructor(private c:Config,private dataDir:string,private headless:boolean) {}
- static async create(configFile:string,dataDir:string,headless=false) {
+ private progress?: (template:string,state:'reading'|'backup_saved'|'saved'|'already_current')=>void;
+ private constructor(private c:Config,private dataDir:string,private headless:boolean,private location:'server'|'local') {}
+ static async create(configFile:string,dataDir:string,headless=false,location:'server'|'local'='server') {
   const c=configSchema.parse(await json(configFile));
-  if(c.concurrency!==1) throw Error('Hosted proof of concept requires concurrency 1');
+  if(c.concurrency!==1) throw Error('Browser worker requires concurrency 1');
   await mkdir(resolve(dataDir,'.private'),{recursive:true,mode:0o700});
   await mkdir(resolve(dataDir,'artifacts'),{recursive:true,mode:0o700});
   // Fail startup if persistent storage is not writable.
   const probe=resolve(dataDir,'.private',`.probe-${randomUUID()}`);
   await durable(probe,{ok:true});await unlink(probe);
-  return new Worker(c,dataDir,headless);
+  return new Worker(c,dataDir,headless,location);
  }
  status():Status {return structuredClone(this.current);}
  stores() {return this.c.stores.map(s=>({id:s.id,templates:this.c.templates.map(t=>t.id)}));}
+ setProgress(listener:NonNullable<Worker['progress']>){this.progress=listener;}
  private assertStore(store:string) {if(!this.c.stores.some(s=>s.id===store)) throw Error('Unknown configured store');}
  private authFile() {return resolve(this.dataDir,'.private/session.json');}
  private lockFile() {return resolve(this.dataDir,'.private/operator.lock');}
@@ -72,7 +75,7 @@ export class Worker implements Operations {
   try {
    await this.launch();this.loginStore=store;
    await this.page!.goto(`https://admin.shopify.com/store/${store}`,{waitUntil:'domcontentloaded',timeout:45000});
-   this.current={phase:'login',message:`Complete Shopify login/MFA in the remote browser, open ${store}, then Save session.`};
+   this.current={phase:'login',message:`Complete Shopify login/MFA in the ${this.location==='local'?'local':'remote'} browser, open ${store}, then Save session.`};
    this.timer=setTimeout(()=>{void this.cancelLogin().catch(()=>{});},15*60*1000);this.timer.unref();
    await this.audit('login_opened',{store});
   } catch {await this.release();this.current={phase:'idle',message:'Could not open Shopify login. Check browser/server logs and try manually.'};throw Error(this.current.message);}
@@ -86,7 +89,7 @@ export class Worker implements Operations {
   const file=await open(tmp,'r+');try {await file.chmod(0o600);await file.sync();} finally {await file.close();}
   await rename(tmp,this.authFile());
   await this.audit('session_saved',{store:this.loginStore});await this.release();
-  this.current={phase:'idle',message:'Session saved on the server. Run a read-only check to validate reuse.'};
+  this.current={phase:'idle',message:`Session saved ${this.location==='local'?'on this computer':'on the server'}. Run a read-only check to validate reuse.`};
  }
  async cancelLogin() {
   if(!['login','starting'].includes(this.current.phase)) throw Error('No login is active');
@@ -126,6 +129,7 @@ export class Worker implements Operations {
    const editor=new Editor(this.page!,this.c);
    for(const t of this.c.templates) {
     activeTemplate=t.id;stage='navigation';
+    this.progress?.(t.id,'reading');
     if(blockedStatus || this.closing) throw Error('Read stopped');
     const first=await editor.load(store,t.id);stage='readback';
     const second=await editor.read();
@@ -139,7 +143,7 @@ export class Worker implements Operations {
     await new Promise(r=>setTimeout(r,this.c.intervalMs));
    }
    await durable(resolve(this.dataDir,'artifacts',run,'receipt.json'),{kind:'calibration',success:true,configHash:hash(this.c),store,results});
-   outcome={phase:'idle',message:'Read completed. Compare the captured content with a manual full copy before trusting the adapter.',run,lastRead:results};
+   outcome={phase:'idle',message:'Read completed. Compare the captured content with a manual full copy before trusting the adapter.',run,lastRead:results,resultCode:'read_complete'};
    await this.audit('read_completed',{store,run});
   } catch(error) {
    // Raw errors/URLs/headings may include tokens. Inspect in memory, return only fixed messages/codes.
@@ -153,10 +157,55 @@ export class Worker implements Operations {
    ]).finally(()=>clearTimeout(timeout)):undefined;
    const diagnostic=diagnoseRead({stage,url:this.page?.url(),expectedPath:this.c.stores.find(s=>s.id===store)?.templates[activeTemplate],headings,blockedStatus,selector,verification:inspection?.verification,accessDenied:inspection?.accessDenied});
    const screenshotAvailable=this.page?await captureFailureScreenshot(this.page,resolve(dir,activeTemplate+'.diagnostic.png')):false;
-   outcome={phase:'idle',message:`Read failed [${diagnostic.code}]. ${diagnostic.message}${screenshotAvailable?' A masked diagnostic screenshot is available under Recent captured records.':''}`,run};
+   outcome={phase:'idle',message:`Read failed [${diagnostic.code}]. ${diagnostic.message}${screenshotAvailable?' A masked diagnostic screenshot is available in the local run records.':''}`,run,resultCode:'read_failed'};
    await durable(resolve(dir,activeTemplate+'.diagnostic.json'),{store,template:activeTemplate,stage,...diagnostic,page:inspection,screenshotAvailable}).catch(()=>{});
    await this.audit('read_failed',{store,run,template:activeTemplate,stage,code:diagnostic.code});
   } finally {await this.release();this.current=outcome;}
+ }
+ async startUpdate(store:string) {
+  this.assertStore(store);requireValidated(this.c,'update');
+  await stat(this.authFile()).catch(()=>{throw Error('Sign into Shopify locally first');});
+  await this.acquire();this.current={phase:'updating',message:`Updating ${store} using local template files.`};
+  this.background=this.update(store).catch(()=>{});
+ }
+ private async update(store:string) {
+  const run=new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8),dir=resolve(this.dataDir,'artifacts',run);
+  const configured=this.c.stores.find(s=>s.id===store)!;
+  let outcome:Status={phase:'idle',message:'Update stopped. Review local records before retrying.',run,resultCode:'update_failed'};
+  try {
+   if(configured.wave!=='pilot') {
+    const gate=await json(resolve(this.dataDir,'.private',`pilot-${this.c.version}.json`));
+    const receipt=await json(resolve(this.dataDir,gate.successReceipt));
+    if(gate.version!==this.c.version || gate.configHash!==hash(this.c) || !gate.reviewedBy || !gate.evidence || !receipt.success || receipt.verified!==true || receipt.configHash!==hash(this.c) || receipt.wave!=='pilot')throw Error('Missing verified pilot sign-off');
+   }
+   const targets=new Map<string,Content>();
+   for(const t of this.c.templates) {
+    const value=content.parse({subject:await readFile(resolve(this.dataDir,t.subject),'utf8'),body:await readFile(resolve(this.dataDir,t.body),'utf8')});validateTemplateSource(value,t.id);targets.set(t.id,value);
+   }
+   await durable(resolve(dir,'release.json'),{version:this.c.version,configHash:hash(this.c),targets:Object.fromEntries(targets)});
+   await this.launch(true);let blocked=false;
+   this.page!.on('response',r=>{if(new URL(r.url()).hostname==='admin.shopify.com'&&[401,403,429].includes(r.status()))blocked=true;});
+   const check=()=>{if(blocked||this.closing)throw Error('Update stopped');};
+   const editor=new Editor(this.page!,this.c),entries:UpdateEntry[]=[];
+   const makePlan=(entries:UpdateEntry[])=>({schema:1,kind:'deploy',created:new Date().toISOString(),version:this.c.version,configHash:hash(this.c),wave:configured.wave,entries});
+   const throttle=async()=>{await new Promise(r=>setTimeout(r,this.c.intervalMs));};
+   let verified=true;
+   for(const t of this.c.templates) {
+    if(entries.length)await throttle();this.progress?.(t.id,'reading');
+    const result=await updateEntry(editor,store,t.id,targets.get(t.id)!,async entry=>{
+     const prefix=resolve(dir,store,t.id);await durable(prefix+'.backup.json',entry);
+     await durableText(prefix+'.before.subject.txt',entry.before.subject);await durableText(prefix+'.before.body.liquid',entry.before.body);
+     await durable(prefix+'.recovery-plan.json',makePlan([entry]));
+     await this.audit('local_update_intent',{store,template:t.id,run,beforeHash:hash(entry.before),targetHash:hash(entry.target)});this.progress?.(t.id,'backup_saved');
+    },true,throttle,check);
+    entries.push(result.entry);verified&&=result.verified;this.progress?.(t.id,result.status);
+    await this.audit('local_update_completed',{store,template:t.id,run,status:result.status,verified:result.verified});
+   }
+   const plan=makePlan(entries);await durable(resolve(dir,'plan.json'),plan);
+   await durable(resolve(dir,'receipt.json'),{success:true,verified,kind:'deploy',wave:configured.wave,version:this.c.version,configHash:hash(this.c),planHash:hash(plan)});
+   outcome={phase:'idle',message:'Update completed. Post-save verification was skipped; review local records and Shopify Preview.',run,resultCode:'update_complete'};
+  } catch {await this.audit('local_update_failed',{store,run}).catch(()=>{});}
+  finally {await this.release();this.current=outcome;}
  }
  async shutdown() {
   this.closing=true;await this.browser?.close();
