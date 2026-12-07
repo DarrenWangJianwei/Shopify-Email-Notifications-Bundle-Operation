@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, writeFile, rm, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { parseSession } from '../server/session.js';
-import { Worker } from '../server/worker.js';
+import { parseSession } from '../engine/session.js';
+import { Worker } from '../engine/worker.js';
 
 export const sampleSession={cookies:[{name:'fake-test-cookie',value:'TEST-SECRET-NOT-A-REAL-SESSION',domain:'.shopify.com',path:'/',expires:-1,httpOnly:true,secure:true,sameSite:'Lax'}],origins:[{
  origin:'https://admin.shopify.com',localStorage:[{name:'test-key',value:'test-value'}],indexedDB:[{name:'test-db',version:1,stores:[{name:'test-store',autoIncrement:false,keyPath:'id',records:[{value:{id:1,value:'test-indexeddb-data'}}],indexes:[]}]}]
@@ -28,7 +28,7 @@ test('Playwright Chromium cookie metadata is preserved and validation errors nev
 
 test('worker imports privately, replaces atomically, retains old state on validation failure and never audits credentials',async()=>{
  const dir=await mkdtemp(resolve(tmpdir(),'session-import-'));
- const worker=await Worker.create(resolve('config/railway.example.json'),dir,true);
+ const worker=await Worker.create(resolve('test/fixtures/worker-config.json'),dir,true);
  const file=resolve(dir,'.private/session.json');
  try {
   await worker.importSession(sampleSession);
@@ -40,7 +40,7 @@ test('worker imports privately, replaces atomically, retains old state on valida
   await assert.rejects(worker.importSession({invalid:'secret-input'}),/Invalid session/);
   assert.deepEqual(JSON.parse(await readFile(file,'utf8')),next);
   assert.deepEqual((await readdir(resolve(dir,'.private'))).sort(),['session.json']);
-  const audit=await readFile(resolve(dir,'artifacts/hosted-audit.jsonl'),'utf8');
+  const audit=await readFile(resolve(dir,'artifacts/local-audit.jsonl'),'utf8');
   assert.match(audit,/session_imported/);assert.ok(!audit.includes('TEST-SECRET'));assert.ok(!audit.includes('test-indexeddb-data'));
   assert.equal(worker.status().phase,'idle');
   await writeFile(resolve(dir,'.private/operator.lock'),'another process');

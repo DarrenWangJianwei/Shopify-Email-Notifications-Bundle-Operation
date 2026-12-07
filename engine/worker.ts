@@ -21,7 +21,7 @@ export interface Operations {
  shutdown():Promise<void>;
 }
 export class Worker implements Operations {
- private current:Status={phase:'idle',message:'Ready. Hosted proof of concept: automatic reads only.'};
+ private current:Status={phase:'idle',message:'Ready for local operations.'};
  private browser?:Browser;private context?:BrowserContext;private page?:Page;
  private lease?:Awaited<ReturnType<typeof open>>;
  private timer?:ReturnType<typeof setTimeout>;
@@ -30,7 +30,7 @@ export class Worker implements Operations {
  private closing=false;
  private progress?: (template:string,state:'reading'|'backup_saved'|'saved'|'already_current')=>void;
  private constructor(private c:Config,private dataDir:string,private headless:boolean,private location:'server'|'local') {}
- static async create(configFile:string,dataDir:string,headless=false,location:'server'|'local'='server') {
+ static async create(configFile:string,dataDir:string,headless=false,location:'server'|'local'='local') {
   const c=configSchema.parse(await json(configFile));
   if(c.concurrency!==1) throw Error('Browser worker requires concurrency 1');
   await mkdir(resolve(dataDir,'.private'),{recursive:true,mode:0o700});
@@ -62,7 +62,7 @@ export class Worker implements Operations {
   }
  }
  private async audit(event:string,details:object={}) {
-  const file=await open(resolve(this.dataDir,'artifacts','hosted-audit.jsonl'),'a',0o600);
+  const file=await open(resolve(this.dataDir,'artifacts','local-audit.jsonl'),'a',0o600);
   try {await file.writeFile(JSON.stringify({time:new Date().toISOString(),operator:this.c.operator,event,...details})+'\n');await file.sync();} finally {await file.close();}
  }
  private async launch(session=false) {

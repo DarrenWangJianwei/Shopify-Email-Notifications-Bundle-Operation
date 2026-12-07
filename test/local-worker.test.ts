@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promis
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright';
-import { Worker } from '../server/worker.js';
+import { Worker } from '../engine/worker.js';
 
 test('local update job uses local files and writes complete recovery records before saving',async()=>{
  const root=await mkdtemp(resolve(tmpdir(),'local-browser-update-'));

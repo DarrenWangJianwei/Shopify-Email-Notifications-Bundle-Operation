@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diagnoseRead } from '../server/diagnostics.js';
+import { diagnoseRead } from '../engine/diagnostics.js';
 
 test('read diagnostics distinguish login, verification, selectors, rates and storage without leaking raw data',()=>{
  const expectedPath='/store/test/email_templates/order_confirmation/edit';

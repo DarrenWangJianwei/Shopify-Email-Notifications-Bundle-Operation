@@ -1,0 +1,59 @@
+import { _electron as electron } from 'playwright';
+import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+const profile=await mkdtemp(resolve('work','standalone-smoke-')),root=resolve(profile,'worker-data');
+const executable=process.env.DESKTOP_SMOKE_EXE||resolve('node_modules/electron/dist/electron.exe');
+const packaged=!!process.env.DESKTOP_SMOKE_EXE;
+const env={...process.env,DESKTOP_TEST_DATA_DIR:packaged?'':profile};delete env.ELECTRON_RUN_AS_NODE;
+const application=await electron.launch({executablePath:executable,args:packaged?[`--user-data-dir=${profile}`]:['.',`--user-data-dir=${profile}`],env,timeout:30000});
+try{
+ const page=await application.firstWindow();await page.waitForSelector('#save');
+ const invoke=async(name:string,data?:unknown)=>page.evaluate(async({name,data})=>{const result=await (window as any).desktop.call(name,data);if(!result.ok)throw Error(result.error);return result.value;},{name,data});
+ assert.equal(await page.locator('#server').count(),0);assert.equal(await page.locator('#pair').count(),0);
+ await page.locator('#operator').fill('Test operator');await page.locator('#stores').fill('https://admin.shopify.com/store/synthetic-a\nsynthetic-b');await page.locator('#select-shipping-confirmation').uncheck();await page.locator('#save').click();await page.getByText('Settings saved.',{exact:true}).waitFor();
+ assert.deepEqual((await invoke('status')).settings.stores,['synthetic-a','synthetic-b']);
+ // Real bundled Chromium, intercepted local fixtures only. Never allow a network request to Shopify.
+ await application.evaluate(async({app,dialog})=>{
+  (dialog as any).showMessageBox=async()=>({response:1,checkboxChecked:false});
+  const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');
+  const pw=require(app.getAppPath()+'/node_modules/playwright'),launch=pw.chromium.launch.bind(pw.chromium);
+  const saved:Record<string,{subject:string;body:string}>={};(globalThis as any).fixtureSaved=saved;
+  pw.chromium.launch=async(options:any)=>{
+   const browser=await launch(options),newContext=browser.newContext.bind(browser);
+   browser.newContext=async(options:any)=>{
+    const context=await newContext(options);
+    await context.route('**/*',async(route:any)=>{
+     const request=route.request(),url=new URL(request.url());
+     if(url.origin!=='https://admin.shopify.com')return route.abort();
+     const store=/^\/store\/(synthetic-[ab])(?:\/|$)/.exec(url.pathname)?.[1];if(!store)return route.abort();
+     if(url.pathname===`/store/${store}`)return route.fulfill({contentType:'text/html',body:'<h1>Fixture store admin</h1>'});
+     if(url.pathname===`/store/${store}/fixture-save`&&request.method()==='POST'){saved[store]=JSON.parse(request.postData());return route.fulfill({contentType:'application/json',body:'{}'});}
+     if(url.pathname!==`/store/${store}/email_templates/order_confirmation/edit`)return route.abort();
+     const state=saved[store]||{subject:'Old subject',body:'Old body'};
+     return route.fulfill({contentType:'text/html',body:`<h1>Edit Order confirmation</h1><input id="P0-0"><textarea id="body"></textarea><button data-save-bar-action="save" hidden>Save</button><script>const initial=${JSON.stringify(state)};document.querySelector('input').value=initial.subject;document.querySelector('textarea').value=initial.body;for(const e of document.querySelectorAll('input,textarea'))e.oninput=()=>document.querySelector('button').hidden=false;document.querySelector('button').onclick=async function(){await fetch('/store/${store}/fixture-save',{method:'POST',body:JSON.stringify({subject:document.querySelector('input').value,body:document.querySelector('textarea').value})});this.hidden=true;};</script>`});
+    });return context;
+   };return browser;
+  };
+ });
+ const fixtureConfig=async()=>{const path=resolve(root,'config/local.json'),c=JSON.parse(await readFile(path,'utf8'));c.adapter.bodyType='textarea';c.adapter.body='#body';await writeFile(path,JSON.stringify(c));};
+ await fixtureConfig();
+ await page.locator('#targets input[value="synthetic-a"]').check();await page.locator('#login').click();await page.locator('#save-login').waitFor({state:'visible'});
+ for(let i=0;i<100;i++){if((await invoke('status')).operation.phase==='login')break;await page.waitForTimeout(100);}
+ await page.locator('#save-login').click();
+ for(let i=0;i<100;i++){const s=await invoke('status');if(s.hasSession&&!s.operation.busy)break;await page.waitForTimeout(100);}
+ assert.equal((await invoke('status')).hasSession,true);
+ const encrypted=await readFile(resolve(root,'.private/desktop-session.bin'));assert.ok(!encrypted.toString().includes('"cookies"'));assert.equal((await readdir(resolve(root,'.private'))).includes('session.json'),false);
+ await page.locator('#selectAll').click();await page.locator('#read').click();
+ for(let i=0;i<200;i++){const s=await invoke('status');if(!s.operation.busy&&s.operation.history.length)break;await page.waitForTimeout(100);}
+ let state=await invoke('status');assert.equal(state.operation.history[0].state,'completed');assert.equal(state.operation.history[0].results.length,2);
+ await mkdir(resolve(root,'templates'),{recursive:true});await writeFile(resolve(root,'templates/order-confirmation.subject.txt'),'New {{name}} subject');await writeFile(resolve(root,'templates/order-confirmation.liquid'),'New body {{ order.name }}\n');
+ await invoke('save',{...state.settings,validated:true,allowUpdates:true});await fixtureConfig();await page.waitForTimeout(1200);await page.locator('#update').click();
+ for(let i=0;i<250;i++){const s=await invoke('status');if(!s.operation.busy&&s.operation.history[0]?.type==='update')break;await page.waitForTimeout(100);}
+ state=await invoke('status');assert.equal(state.operation.history[0].state,'completed');assert.equal(state.operation.history[0].results.length,2);
+ const saved=await application.evaluate(()=> (globalThis as any).fixtureSaved);assert.equal(saved['synthetic-a'].subject,'New {{name}} subject');assert.equal(saved['synthetic-b'].body,'New body {{ order.name }}\n');
+ for(const result of state.operation.history[0].results){const backup=JSON.parse(await readFile(resolve(root,'artifacts',result.run,result.store,'order-confirmation.backup.json'),'utf8'));assert.equal(backup.before.body,'Old body');}
+ assert.equal((await readdir(resolve(root,'.private'))).includes('session.json'),false);
+ await page.waitForTimeout(1200);await page.screenshot({path:resolve('work','standalone-preview.png'),fullPage:true});
+ console.log('Standalone packaged smoke passed: no website or pairing, local login and encryption, multi-store read and update, original backups and local history. All browser traffic intercepted; no Shopify network access.');
+}finally{await application.close();}

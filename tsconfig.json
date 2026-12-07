@@ -10,8 +10,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "test/**/*.ts",
-    "server/**/*.ts",
-    "agent/**/*.ts"
+    "engine/**/*.ts",
+    "test/**/*.ts"
   ]
 }

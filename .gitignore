@@ -9,3 +9,7 @@ dist/
 .env.*
 !.env.railway.example
 config/railway.json
+
+desktop-dist/
+.desktop-browsers/
+outputs/desktop/

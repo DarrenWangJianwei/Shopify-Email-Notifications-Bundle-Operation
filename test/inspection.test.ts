@@ -4,8 +4,8 @@ import { chromium } from 'playwright';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { inspectFailedPage, captureFailureScreenshot } from '../server/inspection.js';
-import { diagnoseRead } from '../server/diagnostics.js';
+import { inspectFailedPage, captureFailureScreenshot } from '../engine/inspection.js';
+import { diagnoseRead } from '../engine/diagnostics.js';
 
 test('failed-page inspection reports structure without raw page text and saves a private masked screenshot',async()=>{
  const dir=await mkdtemp(resolve(tmpdir(),'page-inspection-'));
