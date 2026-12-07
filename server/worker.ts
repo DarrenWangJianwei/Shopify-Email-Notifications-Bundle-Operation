@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { configSchema, durable, durableText, hash, json, same, type Config } from '../src/core.js';
 import { Editor } from '../src/adapter.js';
 import { parseSession, writeSession } from './session.js';
+import { diagnoseRead, type ReadContext } from './diagnostics.js';
 
 export type Status={phase:'idle'|'starting'|'login'|'reading';message:string;run?:string;lastRead?:{store:string;template:string;bodyCharacters:number}[]};
 export interface Operations {
@@ -117,15 +118,18 @@ export class Worker implements Operations {
   const dir=resolve(this.dataDir,'artifacts',run,store);
   const results:NonNullable<Status['lastRead']>=[];
   let outcome:Status={phase:'idle',message:'Read stopped.',run};
+  let stage:ReadContext['stage']='browser',activeTemplate=this.c.templates[0]?.id,blockedStatus:number|undefined;
   try {
    await this.audit('read_started',{store,run});await this.launch(true);
-   let blocked=false;
-   this.page!.on('response',r=>{if(new URL(r.url()).hostname==='admin.shopify.com' && [401,403,429].includes(r.status()))blocked=true;});
+   this.page!.on('response',r=>{if(new URL(r.url()).hostname==='admin.shopify.com' && [401,403,429].includes(r.status()))blockedStatus=r.status();});
    const editor=new Editor(this.page!,this.c);
    for(const t of this.c.templates) {
-    if(blocked || this.closing) throw Error('Read stopped');
-    const first=await editor.load(store,t.id),second=await editor.read();
-    if(blocked || !same(first,second)) throw Error('Read blocked or unstable');
+    activeTemplate=t.id;stage='navigation';
+    if(blockedStatus || this.closing) throw Error('Read stopped');
+    const first=await editor.load(store,t.id);stage='readback';
+    const second=await editor.read();
+    if(blockedStatus || !same(first,second)) throw Error('Read blocked or unstable');
+    stage='storage';
     await durable(resolve(dir,t.id+'.calibration.json'),first);
     await durableText(resolve(dir,t.id+'.body.liquid'),first.body);
     await durableText(resolve(dir,t.id+'.subject.txt'),first.subject);
@@ -136,10 +140,15 @@ export class Worker implements Operations {
    await durable(resolve(this.dataDir,'artifacts',run,'receipt.json'),{kind:'calibration',success:true,configHash:hash(this.c),store,results});
    outcome={phase:'idle',message:'Read completed. Compare the captured content with a manual full copy before trusting the adapter.',run,lastRead:results};
    await this.audit('read_completed',{store,run});
-  } catch {
-   // Browser errors can contain URLs with authentication parameters; do not return them.
-   outcome={phase:'idle',message:'Read failed. Session expiry, challenge, store access or selector mismatch may be responsible. Complete login manually; no saves were attempted.',run};
-   await this.audit('read_failed',{store,run});
+  } catch(error) {
+   // Raw errors/URLs/headings may include tokens. Inspect in memory, return only fixed messages/codes.
+   const raw=error instanceof Error?error.message:'';
+   const selector=(['heading','subject','body'] as const).find(name=>raw.includes(`locator('${name==='heading'?this.c.adapter.title:this.c.adapter[name]}')`));
+   const headings=this.page?await this.page.locator('h1, [role="heading"]').allTextContents().then(v=>v.join(' ').slice(0,3000)).catch(()=>''):'';
+   const diagnostic=diagnoseRead({stage,url:this.page?.url(),expectedPath:this.c.stores.find(s=>s.id===store)?.templates[activeTemplate],headings,blockedStatus,selector});
+   outcome={phase:'idle',message:`Read failed [${diagnostic.code}]. ${diagnostic.message}`,run};
+   await durable(resolve(dir,activeTemplate+'.diagnostic.json'),{store,template:activeTemplate,stage,...diagnostic}).catch(()=>{});
+   await this.audit('read_failed',{store,run,template:activeTemplate,stage,code:diagnostic.code});
   } finally {await this.release();this.current=outcome;}
  }
  async shutdown() {
