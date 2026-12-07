@@ -4,6 +4,7 @@ import { resolve, sep } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Auth } from './auth.js';
 import type { Operations } from './worker.js';
+import { MAX_SESSION_BYTES, parseSession } from './session.js';
 
 type Options={password:string;origin:string;dataDir:string;publicDir:string;worker:Operations;secureCookies?:boolean;desktopPort?:number};
 export function createDashboard(o:Options) {
@@ -14,8 +15,16 @@ export function createDashboard(o:Options) {
  let mutationActive=false;
  const cookie=(value:string)=>`dashboard=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value?3600:0}${o.secureCookies!==false?'; Secure':''}`;
  const json=(res:ServerResponse,code:number,value:unknown)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
- async function body(req:IncomingMessage) {
-  let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>8192)throw Error('Request too large');}return text;
+ async function body(req:IncomingMessage,limit=8192):Promise<string> {
+  return new Promise((resolve,reject)=>{
+   const chunks:Buffer[]=[];let size=0,exceeded=false;
+   req.on('data',(chunk:Buffer)=>{size+=chunk.length;if(exceeded)return;
+    if(size>limit){exceeded=true;chunks.length=0;reject(Error('Request too large'));return;}chunks.push(chunk);
+   });
+   req.on('end',()=>{if(!exceeded)resolve(Buffer.concat(chunks).toString('utf8'));});
+   req.on('error',()=>reject(Error('Request interrupted')));
+   req.on('aborted',()=>reject(Error('Request interrupted')));
+  });
  }
  const closeDesktop=()=>{for(const s of connections.keys())s.close(1000,'Desktop closed');};
  const server=createServer((req,res)=>{void handle(req,res).catch(()=>{if(!res.headersSent)json(res,400,{error:'Request failed. Check the operation status.'});else res.end();});});
@@ -79,19 +88,30 @@ export function createDashboard(o:Options) {
   if(method==='POST') {
    if(req.headers['x-csrf-token']!==session.csrf){json(res,403,{error:'CSRF token rejected'});return;}
    if(url.pathname==='/api/logout'){auth.logout(req);closeDesktop();res.setHeader('Set-Cookie',cookie(''));json(res,200,{ok:true});return;}
-   const routes=['/api/login/start','/api/login/save','/api/login/cancel','/api/read'];
+   const routes=['/api/login/start','/api/login/save','/api/login/cancel','/api/read','/api/session/import'];
    if(!routes.includes(url.pathname)){json(res,404,{error:'No such action. Hosted writes are disabled.'});return;}
    if(mutationActive){json(res,409,{error:'An operation is starting; wait'});return;}
    mutationActive=true;
    try {
-    const data=JSON.parse(await body(req)||'{}');
+    const importing=url.pathname==='/api/session/import';
+    if(importing && o.worker.status().phase!=='idle'){json(res,409,{error:'Cancel the active login or wait for the current read before importing a session.'});return;}
+    const raw=await body(req,importing?MAX_SESSION_BYTES:8192);
+    let data;try {data=JSON.parse(raw||'{}');}catch{json(res,400,{error:'Invalid JSON request. No session contents were saved.'});return;}
+    if(!data || typeof data!=='object' || Array.isArray(data)){json(res,400,{error:'Invalid request object'});return;}
+    if(importing) {
+     let state;try {state=parseSession(data.session);}catch(error){json(res,400,{error:error instanceof Error?error.message:'Invalid session file'});return;}
+     await o.worker.importSession(state);
+    }
     if(['/api/login/start','/api/read'].includes(url.pathname) && (typeof data.store!=='string' || !o.worker.stores().some(s=>s.id===data.store))) {json(res,400,{error:'Unknown configured store'});return;}
     if(url.pathname==='/api/login/start')await o.worker.startLogin(data.store);
     if(url.pathname==='/api/login/save'){closeDesktop();await o.worker.saveLogin();}
     if(url.pathname==='/api/login/cancel'){closeDesktop();await o.worker.cancelLogin();}
     if(url.pathname==='/api/read'){closeDesktop();await o.worker.startRead(data.store);}
     json(res,200,{ok:true});
-   } catch(error) {json(res,409,{error:error instanceof Error?error.message:'Operation failed'});} finally {mutationActive=false;}
+   } catch(error) {
+    const tooLarge=error instanceof Error && error.message==='Request too large';
+    json(res,tooLarge?413:409,{error:tooLarge?'Request too large':url.pathname==='/api/session/import'?'Session import failed. Check the operation status and storage permissions.':error instanceof Error?error.message:'Operation failed'});
+   } finally {mutationActive=false;}
    return;
   }
   json(res,404,{error:'Not found'});

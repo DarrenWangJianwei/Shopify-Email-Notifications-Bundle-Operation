@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { configSchema, durable, durableText, hash, json, same, type Config } from '../src/core.js';
 import { Editor } from '../src/adapter.js';
+import { parseSession, writeSession } from './session.js';
 
 export type Status={phase:'idle'|'starting'|'login'|'reading';message:string;run?:string;lastRead?:{store:string;template:string;bodyCharacters:number}[]};
 export interface Operations {
@@ -13,6 +14,7 @@ export interface Operations {
  saveLogin():Promise<void>;
  cancelLogin():Promise<void>;
  startRead(store:string):Promise<void>;
+ importSession(value:unknown):Promise<void>;
  shutdown():Promise<void>;
 }
 export class Worker implements Operations {
@@ -87,6 +89,22 @@ export class Worker implements Operations {
  async cancelLogin() {
   if(!['login','starting'].includes(this.current.phase)) throw Error('No login is active');
   await this.release();this.current={phase:'idle',message:'Login browser closed.'};
+ }
+ async importSession(value:unknown) {
+  const state=parseSession(value);
+  await this.acquire();
+  this.current={phase:'starting',message:'Importing private session file'};
+  let message='Session import failed; check server storage permissions.';
+  let saved=false;
+  try {
+   await writeSession(this.dataDir,state);
+   saved=true;
+   // Only the action is audited; no session contents, cookie names or token values.
+   await this.audit('session_imported');
+   message='Session imported. Run a read-only check to confirm Shopify accepts it from this server.';
+  } catch {if(saved)message='Session file saved, but audit recording failed. Check server storage before using it.';throw Error(message);} finally {
+   await this.release();this.current={phase:'idle',message};
+  }
  }
  async startRead(store:string) {
   this.assertStore(store);await stat(this.authFile()).catch(()=>{throw Error('Sign into Shopify and save a server session first');});

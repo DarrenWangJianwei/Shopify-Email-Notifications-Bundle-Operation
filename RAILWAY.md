@@ -1,12 +1,12 @@
 # Railway read-only proof of concept
 
-This adds a hosted workflow alongside the existing local CLI. The Railway dashboard supports manual Shopify login/MFA and read-only template capture. It has no automatic deployment, update, rollback, template-editing or configuration-editing endpoint. Setting `HOSTED_WRITE_ENABLED=true` refuses startup. Your existing local update commands remain separate.
+This adds a hosted workflow alongside the existing local CLI. The Railway dashboard supports manual Shopify login/MFA, protected local-session import, and read-only template capture. It has no automatic deployment, update, rollback, template-editing or configuration-editing endpoint. Setting `HOSTED_WRITE_ENABLED=true` refuses startup. Your existing local update commands remain separate.
 
 ## What is included
 
 - Docker runtime with matched Playwright/browser versions, Xvfb, and a loopback-only noVNC bridge.
 - Password-protected dashboard and remote browser. Both HTTP requests and WebSocket upgrades require a dashboard session. Mutations require a CSRF token and exact configured Origin. Dashboard sessions expire after one hour; login attempts are rate limited.
-- Manual Shopify login inside the SERVER browser; no password/MFA automation and no transfer of your local `.private/session.json`.
+- Manual Shopify login inside the SERVER browser, or protected import of a session created by the local app. No password/MFA automation.
 - One browser operation at a time, a persistent exclusive lock, and a 15-minute login timeout.
 - Shopify read-only capture using the existing route/title guards and complete CodeMirror reads. Two matching reads are required, but completeness still needs manual comparison.
 - Persistent session and run records, protected record downloads, graceful shutdown, and an unauthenticated minimal `/health` endpoint.
@@ -43,6 +43,18 @@ The supplied Dockerfile matches the existing Playwright 1.56.1 dependency instea
 
 Railway references: [Playwright containers](https://railway.com/guides/playwright), [volumes](https://docs.railway.com/volumes), [health checks](https://docs.railway.com/deployments/healthchecks). Playwright references: [Docker](https://playwright.dev/docs/docker), [authentication state](https://playwright.dev/docs/auth).
 
+## Import a local session instead of using VNC
+
+1. On your own computer, run `npm run cli -- login config/local.json`, complete Shopify login and MFA, then press Enter in the terminal to save the session.
+2. Open the locally generated `.private/session.json` in a trusted text editor and copy the entire JSON. Do not paste it into chat, Jira, GitHub, logs or Railway variables.
+3. Open the remote dashboard over HTTPS and sign in. Cancel any active remote login or wait for an active read to finish.
+4. Under **Import a local Shopify session**, paste the JSON and click **Import and replace session**. This explicitly replaces the existing SERVER session at `/data/.private/session.json`.
+5. The pasted text is cleared when submitted. The endpoint validates the Playwright file structure (including cookies, local storage and optional IndexedDB) with a 10 MB request limit, and saves via a private temporary file and atomic rename. Invalid input does not overwrite the old session. Neither responses nor audit entries contain the imported contents. There is no session-download endpoint.
+6. Click **Run read-only check**. A successful import means the file was saved, not that Shopify accepted the login from Railway. Shopify may still require fresh manual login, MFA or a challenge. It is not a bypass for verification.
+7. Clear your clipboard when finished. The dashboard does not use localStorage/sessionStorage to retain pasted credentials. Access to the dashboard grants the ability to replace the worker's Shopify session; keep it restricted to trusted operators.
+
+The import requires the same dashboard authentication, CSRF token and exact Origin checks as other actions, plus the exclusive operation lock. It makes no Shopify network request during import and changes no notification template. The existing remote-browser login remains available as an alternative.
+
 ## First hosted login/read
 
 1. Select the configured test store and click **Start Shopify login**.
@@ -71,7 +83,7 @@ Back up captured records to your protected off-service storage. Treat the sessio
 
 - Login challenge/CAPTCHA/SSO: complete manually in the remote browser. No stealth, CAPTCHA bypass, proxies or automatic login retries are included. If Shopify refuses the cloud connection, stop and discuss an approved hosting approach.
 - Origin rejected: `APP_ORIGIN` must exactly match the domain you visit. A changed Railway domain requires updating it and redeploying.
-- Saved session rejected: start login again on the SERVER. Desktop sessions are not transferred to Railway.
+- Saved session rejected: start login again on the SERVER. An imported desktop session may be rejected by Shopify; manual login on the SERVER may still be required.
 - Another operation/stale lock: wait if a browser job is active. After a crash, ensure no job/process remains, review `hosted-audit.jsonl`, then remove `/data/.private/operator.lock` through authenticated Railway volume management. Locks are not removed automatically after a crash.
 - Browser/desktop unavailable: check Railway logs. Do not expose VNC directly as a workaround. Loss of Xvfb, VNC, bridge or Node terminates the container for restart.
 - Storage not writable: ensure `/data` is the volume mount and the startup entrypoint runs with permission to adjust ownership.
