@@ -17,6 +17,15 @@ test('session schema preserves cookies, local storage and IndexedDB, and rejects
  assert.throws(()=>parseSession({...sampleSession,cookies:[{...sampleSession.cookies[0],value:'x'.repeat(11*1024*1024)}]}),/10 MB/);
 });
 
+test('Playwright Chromium cookie metadata is preserved and validation errors never expose credentials',()=>{
+ const state={...sampleSession,cookies:[{...sampleSession.cookies[0],partitionKey:'https://shopify.com',_crHasCrossSiteAncestor:true}]};
+ assert.deepEqual(parseSession(state),state);
+ try {parseSession({...state,cookies:[{...state.cookies[0],sameSite:'SECRET-INPUT-MUST-NOT-BE-ECHOED'}]});assert.fail('invalid cookie must fail');}
+ catch(error){assert.match((error as Error).message,/cookies\[0\]\.sameSite/);assert.ok(!(error as Error).message.includes('SECRET-INPUT'));}
+ try {parseSession({...state,cookies:[{...state.cookies[0],'SECRET-PROPERTY-NAME':'secret'}]});assert.fail('unknown metadata must fail');}
+ catch(error){assert.match((error as Error).message,/unsupported metadata/);assert.ok(!(error as Error).message.includes('SECRET-PROPERTY'));}
+});
+
 test('worker imports privately, replaces atomically, retains old state on validation failure and never audits credentials',async()=>{
  const dir=await mkdtemp(resolve(tmpdir(),'session-import-'));
  const worker=await Worker.create(resolve('config/railway.example.json'),dir,true);

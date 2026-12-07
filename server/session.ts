@@ -10,14 +10,22 @@ const database=z.object({name:z.string(),version:z.number().int(),stores:z.array
  records:z.array(z.object({key:z.unknown().optional(),keyEncoded:z.unknown().optional(),value:z.unknown().optional(),valueEncoded:z.unknown().optional()}).strict()),indexes:z.array(index)
 }).strict())}).strict();
 const schema=z.object({
- cookies:z.array(z.object({name:z.string().min(1),value:z.string(),domain:z.string().min(1),path:z.string().startsWith('/'),expires:z.number().finite(),httpOnly:z.boolean(),secure:z.boolean(),sameSite:z.enum(['Strict','Lax','None']),partitionKey:z.string().optional()}).strict()).min(1).max(10000),
+ cookies:z.array(z.object({name:z.string().min(1),value:z.string(),domain:z.string().min(1),path:z.string().startsWith('/'),expires:z.number().finite(),httpOnly:z.boolean(),secure:z.boolean(),sameSite:z.enum(['Strict','Lax','None']),partitionKey:z.string().optional(),_crHasCrossSiteAncestor:z.boolean().optional()}).strict()).min(1).max(10000),
  origins:z.array(z.object({origin:z.string().url().refine(value=>{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&u.origin===value;}),localStorage:z.array(z.object({name:z.string(),value:z.string()}).strict()),indexedDB:z.array(database).optional()}).strict()).max(1000)
 }).strict();
 export type SessionState=z.infer<typeof schema>;
 export function parseSession(value:unknown):SessionState {
- // Never expose Zod issues or JSON parser excerpts: they may contain credentials.
+ // Return only allowlisted structural paths; never values, arbitrary keys or parser excerpts.
  const result=schema.safeParse(value);
- if(!result.success) throw Error('Invalid session file. Paste the complete Playwright session.json containing cookies and origins.');
+ if(!result.success) {
+  const allowed=new Set(['cookies','origins','name','value','domain','path','expires','httpOnly','secure','sameSite','partitionKey','_crHasCrossSiteAncestor','localStorage','origin','indexedDB','version','stores','autoIncrement','keyPath','keyPathArray','records','key','keyEncoded','valueEncoded','indexes','multiEntry','unique']);
+  const details=result.error.issues.slice(0,3).map(issue=>{
+   const path=issue.path.map(p=>typeof p==='number'?`[${p}]`:allowed.has(p)?p:'[field]').join('.').replace(/\.\[/g,'[')||'root';
+   const reason=issue.code==='unrecognized_keys'?'unsupported metadata':issue.code==='invalid_type'?'missing field or incorrect type':issue.code==='invalid_enum_value'?'unsupported option':'invalid structure';
+   return `${path}: ${reason}`;
+  }).join('; ');
+  throw Error(`Invalid session file. ${details}. Paste the complete Playwright session.json containing cookies and origins.`);
+ }
  if(!result.data.cookies.some(c=>/(^|\.)shopify\.com$/i.test(c.domain))) throw Error('No Shopify login cookies found in this session file.');
  if(Buffer.byteLength(JSON.stringify(result.data))>MAX_SESSION_BYTES) throw Error('Session file exceeds the 10 MB limit.');
  return result.data;
