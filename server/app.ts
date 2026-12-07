@@ -65,7 +65,7 @@ export function createDashboard(o:Options) {
     const records=[];
     for(const store of o.worker.stores()) {
      const names=await readdir(resolve(artifacts,run,store.id)).catch(()=>[]);
-     for(const file of names.filter(n=>/^[a-z0-9-]+\.(?:calibration\.json|diagnostic\.json|body\.liquid|subject\.txt)$/.test(n))) records.push({store:store.id,file});
+     for(const file of names.filter(n=>/^[a-z0-9-]+\.(?:calibration\.json|diagnostic\.(?:json|png)|body\.liquid|subject\.txt)$/.test(n))) records.push({store:store.id,file});
     }
     runs.push({run,records});
    }
@@ -73,7 +73,7 @@ export function createDashboard(o:Options) {
   }
   if(method==='GET' && url.pathname==='/api/artifact') {
    const run=url.searchParams.get('run')??'',store=url.searchParams.get('store')??'',file=url.searchParams.get('file')??'';
-   if(!/^\d{4}-[\w-]+$/.test(run) || !o.worker.stores().some(s=>s.id===store) || !/^[a-z0-9-]+\.(?:calibration\.json|diagnostic\.json|body\.liquid|subject\.txt)$/.test(file)){json(res,400,{error:'Invalid record'});return;}
+   if(!/^\d{4}-[\w-]+$/.test(run) || !o.worker.stores().some(s=>s.id===store) || !/^[a-z0-9-]+\.(?:calibration\.json|diagnostic\.(?:json|png)|body\.liquid|subject\.txt)$/.test(file)){json(res,400,{error:'Invalid record'});return;}
    const root=await realpath(resolve(o.dataDir,'artifacts'));
    const path=await realpath(resolve(root,run,store,file));
    if(!path.startsWith(root+sep) || !(await stat(path)).isFile()){json(res,403,{error:'Invalid record'});return;}

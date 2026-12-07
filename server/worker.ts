@@ -6,6 +6,7 @@ import { configSchema, durable, durableText, hash, json, same, type Config } fro
 import { Editor } from '../src/adapter.js';
 import { parseSession, writeSession } from './session.js';
 import { diagnoseRead, type ReadContext } from './diagnostics.js';
+import { inspectFailedPage, captureFailureScreenshot } from './inspection.js';
 
 export type Status={phase:'idle'|'starting'|'login'|'reading';message:string;run?:string;lastRead?:{store:string;template:string;bodyCharacters:number}[]};
 export interface Operations {
@@ -145,9 +146,15 @@ export class Worker implements Operations {
    const raw=error instanceof Error?error.message:'';
    const selector=(['heading','subject','body'] as const).find(name=>raw.includes(`locator('${name==='heading'?this.c.adapter.title:this.c.adapter[name]}')`));
    const headings=this.page?await this.page.locator('h1, [role="heading"]').allTextContents().then(v=>v.join(' ').slice(0,3000)).catch(()=>''):'';
-   const diagnostic=diagnoseRead({stage,url:this.page?.url(),expectedPath:this.c.stores.find(s=>s.id===store)?.templates[activeTemplate],headings,blockedStatus,selector});
-   outcome={phase:'idle',message:`Read failed [${diagnostic.code}]. ${diagnostic.message}`,run};
-   await durable(resolve(dir,activeTemplate+'.diagnostic.json'),{store,template:activeTemplate,stage,...diagnostic}).catch(()=>{});
+   let timeout:ReturnType<typeof setTimeout>|undefined;
+   const inspection=this.page?await Promise.race([
+    inspectFailedPage(this.page,this.c.adapter).catch(()=>undefined),
+    new Promise<undefined>(r=>{timeout=setTimeout(()=>r(undefined),3000);})
+   ]).finally(()=>clearTimeout(timeout)):undefined;
+   const diagnostic=diagnoseRead({stage,url:this.page?.url(),expectedPath:this.c.stores.find(s=>s.id===store)?.templates[activeTemplate],headings,blockedStatus,selector,verification:inspection?.verification,accessDenied:inspection?.accessDenied});
+   const screenshotAvailable=this.page?await captureFailureScreenshot(this.page,resolve(dir,activeTemplate+'.diagnostic.png')):false;
+   outcome={phase:'idle',message:`Read failed [${diagnostic.code}]. ${diagnostic.message}${screenshotAvailable?' A masked diagnostic screenshot is available under Recent captured records.':''}`,run};
+   await durable(resolve(dir,activeTemplate+'.diagnostic.json'),{store,template:activeTemplate,stage,...diagnostic,page:inspection,screenshotAvailable}).catch(()=>{});
    await this.audit('read_failed',{store,run,template:activeTemplate,stage,code:diagnostic.code});
   } finally {await this.release();this.current=outcome;}
  }
