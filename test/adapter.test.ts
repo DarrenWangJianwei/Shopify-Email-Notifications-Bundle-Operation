@@ -59,6 +59,14 @@ test('real virtualized CodeMirror: full reads, direct navigation, save/reload an
   await page.getByRole('heading',{level:1}).evaluate(e=>e.textContent='Edit Wrong notification');
   await assert.rejects(editor.write('bkstr-9975','order-confirmation',target),/Notification title mismatch/);
   await page.getByRole('heading',{level:1}).evaluate(e=>e.textContent='Edit Order confirmation');
+  const receiptPath='/store/bkstr-9975/email_templates/in_store_receipts/edit?receipt=order';
+  c.stores[0].templates['order-confirmation']=receiptPath;
+  await page.evaluate(path=>history.replaceState({},'',path),receiptPath);
+  await editor.guard('bkstr-9975','order-confirmation');
+  for(const suffix of ['?receipt=refund','?receipt=order&x=1','?receipt=order#changed']){
+   await page.evaluate(path=>history.replaceState({},'',path),receiptPath.split('?')[0]+suffix);
+   await assert.rejects(editor.guard('bkstr-9975','order-confirmation'),/Wrong store/);
+  }
   await page.locator('.cm-content').evaluate(e=>e.addEventListener('copy',event=>event.stopImmediatePropagation(),{capture:true}));
   await assert.rejects(editor.read(),/did not handle full-document copy/);
  } finally {await browser.close();}

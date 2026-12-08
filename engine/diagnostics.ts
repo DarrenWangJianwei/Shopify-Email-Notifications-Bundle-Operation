@@ -10,7 +10,7 @@ export function diagnoseRead(context:ReadContext) {
  if(blockedStatus===401 || blockedStatus===403)return result('access_rejected',`A Shopify admin request returned HTTP ${blockedStatus}. Check store access and server-side login before retrying.`);
  if(stage==='browser')return result('browser_startup','Browser startup or saved-state loading failed. Check container resources and the imported session format.');
  if(url && url.origin!=='https://admin.shopify.com')return result('external_redirect','The browser was redirected away from Shopify admin. Check the remote login flow manually.');
- if(url && context.expectedPath && (url.pathname!==context.expectedPath || url.search || url.hash))return result('route_mismatch','Shopify did not remain on the configured notification editor URL. Confirm the store handle, editor path and account access.');
+ if(url && context.expectedPath && (url.pathname+url.search!==context.expectedPath || url.hash))return result('route_mismatch','Shopify did not remain on the configured notification editor URL. Confirm the store handle, editor path and account access.');
  if(stage==='storage')return result('storage_error','The template was read, but saving its local record failed. Check the Railway volume and disk space.');
  if(selector)return result('selector_unavailable',`The configured ${selector} selector did not become available. The page may not have loaded fully or this store may use different editor controls.`);
  if(stage==='readback')return result('editor_read_failed','The editor could not be read consistently. Its controls or CodeMirror copy handling may differ from the validated store.');

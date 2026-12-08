@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { defaults, notifications, settingsSchema, saveSettings, saveForm, source, type Settings } from './model.js';
 import { atomicFile, atomicJson } from './storage.js';
+import { notificationId } from './catalog.js';
 import { DesktopController } from './controller.js';
 
 if(!app.isPackaged && process.env.DESKTOP_TEST_DATA_DIR)app.setPath('userData',resolve(process.env.DESKTOP_TEST_DATA_DIR));
@@ -16,7 +17,7 @@ let window:BrowserWindow,controller:DesktopController,settings:Settings={...defa
 async function exists(path:string){try{await readFile(path);return true;}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return false;throw e;}}
 async function protectSession(){const path=resolve(privateDir,'session.json');if(await exists(path)){if(!safeStorage.isEncryptionAvailable())throw Error('Windows credential encryption is unavailable');await atomicFile(resolve(privateDir,'desktop-session.bin'),safeStorage.encryptString(await readFile(path,'utf8')));await unlink(path);}}
 async function restoreSession(){if(!safeStorage.isEncryptionAvailable())throw Error('Windows credential encryption is unavailable');const path=resolve(privateDir,'session.json');if(!await exists(path)&&await exists(resolve(privateDir,'desktop-session.bin')))await atomicFile(path,safeStorage.decryptString(await readFile(resolve(privateDir,'desktop-session.bin'))));}
-async function status(){return {settings,operation:controller.status(),hasSession:await exists(resolve(privateDir,'desktop-session.bin'))||await exists(resolve(privateDir,'session.json')),sources:await Promise.all(notifications.map(async n=>{const s=await source(root,n.id);return {id:n.id,name:n.name,subject:s?.subject??'',bodyCharacters:s?.body.length??0};}))};}
+async function status(){return {catalog:notifications,settings,operation:controller.status(),hasSession:await exists(resolve(privateDir,'desktop-session.bin'))||await exists(resolve(privateDir,'session.json')),sources:await Promise.all(notifications.map(async n=>{const s=await source(root,n.id);return {id:n.id,name:n.name,subject:s?.subject??'',bodyCharacters:s?.body.length??0};}))};}
 async function action(name:string,data:any){
  if(name==='status')return status();
  if(name==='backups'){await mkdir(resolve(root,'artifacts'),{recursive:true});await shell.openPath(resolve(root,'artifacts'));return status();}
@@ -43,7 +44,7 @@ async function action(name:string,data:any){
    if(controller.busy)throw Error('Finish the current operation before changing settings');
    if(name==='save')settings=await saveForm(root,data);
    else if(name==='import'){
-    const id=z.enum(['order-confirmation','shipping-confirmation']).parse(data?.id),field=z.literal('body').parse(data?.field);
+    const id=notificationId.parse(data?.id),field=z.literal('body').parse(data?.field);
     const picked=await dialog.showOpenDialog(window,{title:'Choose the complete approved Liquid / HTML file',properties:['openFile'],filters:[{name:'Notification source',extensions:['liquid','html','txt']}]});
     if(!picked.canceled){const bytes=await readFile(picked.filePaths[0]);if(bytes.length>5*1024*1024)throw Error('Choose a file smaller than 5 MB');let text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');text=text.replace(/\r\n/g,'\n');if(!text.trim())throw Error('The selected file is empty');await atomicFile(resolve(root,'templates',id+'.liquid'),text);settings=await saveSettings(root,{...settings,allowUpdates:false});}
    }else throw Error('Unknown action');

@@ -36,6 +36,7 @@ export type Config = z.infer<typeof configSchema>;
 export function validRoute(store:string,path:unknown):boolean {
  if(typeof path!=='string') return false;
  const base=`/store/${store}/`;
+ if(path===`${base}email_templates/in_store_receipts/edit?receipt=order`)return true;
  return path.startsWith(base) && /^(?:settings\/notifications\/[a-zA-Z0-9_/-]+|email_templates\/[a-zA-Z0-9_-]+\/edit)$/.test(path.slice(base.length)) && !path.includes('//');
 }
 export function requireValidated(c:Config,command:string) {

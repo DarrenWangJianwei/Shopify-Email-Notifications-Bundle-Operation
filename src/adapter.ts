@@ -12,7 +12,7 @@ export class Editor {
   const s=this.c.stores.find(s=>s.id===store);
   const url=new URL(this.page.url());
   if(url.origin!=='https://admin.shopify.com') throw Error('Saved session is not signed into Shopify admin (redirected away from admin). Run login again in the browser opened by this project.');
-  if(!s || url.origin!=='https://admin.shopify.com' || url.pathname!==s.templates[template] || url.search || url.hash) throw Error('Wrong store, route, login or challenge');
+  if(!s || url.origin!=='https://admin.shopify.com' || url.pathname+url.search!==s.templates[template] || url.hash) throw Error('Wrong store, route, login or challenge');
   const actualTitle=(await (await this.one(this.c.adapter.title)).innerText()).trim();
   const expectedTitle=this.c.adapter.titles[template];
   if(actualTitle!==expectedTitle) throw Error(`Notification title mismatch for ${store}/${template}: expected ${JSON.stringify(expectedTitle)}, found ${JSON.stringify(actualTitle)}. Check the configured notification route and title together.`);
