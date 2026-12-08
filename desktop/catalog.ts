@@ -67,7 +67,8 @@ export const notifications = [
  {tier:'staff',id:'subscription-new-merchant',name:'New subscription order',group:'Staff notifications',route:'subscription_new_merchant'},
  {tier:'staff',id:'subscription-canceled-merchant',name:'Canceled subscription',group:'Staff notifications',route:'subscription_canceled_merchant'},
  {tier:'staff',id:'subscription-payment-failure-merchant',name:'Payment failure',group:'Staff notifications',route:'subscription_payment_failure_merchant'},
- {tier:'staff',id:'subscription-inventory-failure-merchant',name:'Inventory failure',group:'Staff notifications',route:'subscription_inventory_failure_merchant'}
+ {tier:'staff',id:'subscription-inventory-failure-merchant',name:'Inventory failure',group:'Staff notifications',route:'subscription_inventory_failure_merchant'},
+ {tier:'fulfillment-request',id:'fulfillment-request',name:'Fulfillment request',group:'Fulfillment request notifications',route:'fulfillment_request'}
 ] as const;
 export type NotificationId=typeof notifications[number]['id'];
 export const notificationId=z.enum(notifications.map(n=>n.id) as [NotificationId,...NotificationId[]]);

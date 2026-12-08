@@ -10,7 +10,7 @@ import { validRoute } from '../src/core.js';
 test('all supplied notifications generate store-specific guarded routes; subject edits preserve other subjects',async()=>{
  const root=await mkdtemp(resolve(tmpdir(),'notification-catalog-'));
  try{
-  assert.equal(notifications.length,61);assert.equal(new Set(notifications.map(n=>n.id)).size,61);
+  assert.equal(notifications.length,62);assert.equal(new Set(notifications.map(n=>n.id)).size,62);
   assert.equal(notifications.filter(n=>n.group==='Returns and cancellations').length,6);
   assert.equal(notifications.filter(n=>n.group==='Accounts and outreach').length,10);
   assert.equal(notifications.filter(n=>n.group==='Subscriptions').length,10);
@@ -18,6 +18,8 @@ test('all supplied notifications generate store-specific guarded routes; subject
   assert.equal(notificationRoute(notifications.find(n=>n.id==='subscription-payment-reminder')!),'/email_templates/subscription_payment_reminder/edit');
   assert.equal(notifications.filter(n=>n.tier==='customer').length,54);
   assert.equal(notifications.filter(n=>n.tier==='staff').length,7);
+  assert.equal(notifications.filter(n=>n.tier==='fulfillment-request').length,1);
+  assert.equal(notificationRoute(notifications.find(n=>n.id==='fulfillment-request')!),'/email_templates/fulfillment_request/edit');
   assert.deepEqual(notificationTiers.find(t=>t.id==='staff')!.unavailable,['New change request']);
   assert.equal(notificationId.safeParse('new-change-request').success,false);
   assert.equal(notificationRoute(notifications.find(n=>n.id==='subscription-new-merchant')!),'/email_templates/subscription_new_merchant/edit');
