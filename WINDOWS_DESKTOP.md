@@ -4,9 +4,9 @@ Version 1.1 runs directly on Windows x64. No website, Railway service, dashboard
 
 ## Getting started
 
-1. Install `Shopify-Notification-Manager-Setup-1.1.0.exe` and open **Shopify Notification Manager**. This pilot installer is unsigned; trusted publisher signing and dependency security review are still required before broad distribution.
+1. Install `Shopify-Notification-Manager-Setup-1.1.1.exe` and open **Shopify Notification Manager**. This pilot installer is unsigned; trusted publisher signing and dependency security review are still required before broad distribution.
 2. Enter your name. Paste one Shopify admin URL or store ID per line, select Order confirmation and/or Shipping confirmation, then **Save settings**. Start with a test store.
-3. Choose the approved subject `.txt` and complete body `.liquid`/`.html` files for each selected notification. The app copies these into its own storage. Choose the files again when publishing a new revision. Files must be UTF-8; body CRLF is normalized to LF and trailing subject line endings are removed.
+3. Enter the email subject directly for each notification (Liquid such as `{{name}}` is supported), and choose the complete approved body `.liquid`/`.html` file. Click **Save settings** after editing subjects. Existing subjects are prefilled when upgrading. Body files are copied into app storage; choose them again to import a new revision. Body files must be UTF-8; CRLF is normalized to LF.
 4. In **Select stores and run**, select exactly one store and click **Log into Shopify**. Finish login/MFA in the separate local browser. Open the expected store, then click **Save login** in the app.
 5. Select the stores to inspect and click **Read current templates**. Open **local records**, find the recorded run folders, and compare full captures with Shopify. Read does not change any notification.
 6. Check **I have read and reviewed…** and **Allow this app to save…**, then save settings. Select the intended stores, click **Update selected stores**, and review the confirmation listing the target stores before continuing.
@@ -28,7 +28,7 @@ At startup, locks with a confirmed dead PID are removed; an active or unreadable
 
 ## Upgrade from the paired desktop pilot
 
-Close the old app/helper before installing 1.1.0. Existing desktop stores, sources, sessions and backups are kept. The old dashboard/computer-name settings are discarded, with a backup in `settings-before-standalone.json`; update approval resets. Settings and sessions in a separate developer checkout are not imported automatically.
+Close the old app/helper before installing 1.1.1. Existing desktop stores, sources, sessions and backups are kept. The old dashboard/computer-name settings are discarded, with a backup in `settings-before-standalone.json`; update approval resets. Settings and sessions in a separate developer checkout are not imported automatically.
 
 The standalone app ignores old pairing credentials. Before retiring the cloud service, revoke old computer pairings through its dashboard and stop any CLI helpers. The web service, broker, VNC and Railway deployment sources have been removed from this project; this change does **not** stop or delete an already deployed Railway service. After confirming the standalone pilot works, stop/delete that service in Railway to avoid ongoing hosting charges. Preserve any cloud records your organization needs first.
 
@@ -44,7 +44,7 @@ npm run desktop
 npm run package:win
 ```
 
-The installer is written to `outputs/desktop/Shopify-Notification-Manager-Setup-1.1.0.exe`. Electron and the pinned Playwright Chromium are bundled. No local configuration, actual approved templates, Shopify credentials or artifacts are included. The desktop page has isolated rendering, a narrow local IPC interface and no HTTP listener or remote navigation. The shared browser engine is under `engine/`; the advanced CLI is retained.
+The installer is written to `outputs/desktop/Shopify-Notification-Manager-Setup-1.1.1.exe`. Electron and the pinned Playwright Chromium are bundled. No local configuration, actual approved templates, Shopify credentials or artifacts are included. The desktop page has isolated rendering, a narrow local IPC interface and no HTTP listener or remote navigation. The shared browser engine is under `engine/`; the advanced CLI is retained.
 
 `scripts/smoke-desktop.ts` tests the packaged interface with an isolated profile and intercepted synthetic stores, including login, session encryption, multi-store reads/updates, original backups and history. Set `DESKTOP_SMOKE_EXE` to the unpacked app executable. It makes no network requests to real Shopify. Do not use its synthetic confirmation responses for a live run.
 

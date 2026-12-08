@@ -1,7 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { atomicJson } from './storage.js';
+import { atomicFile, atomicJson } from './storage.js';
 import { configSchema, validateTemplateSource } from '../src/core.js';
 
 export const notifications = [
@@ -23,8 +23,18 @@ export type Settings=z.infer<typeof settingsSchema>;
 export const defaults:Settings={operator:'',stores:[],selected:['order-confirmation','shipping-confirmation'],validated:false,allowUpdates:false};
 export async function source(root:string,id:string) {
  if(!notifications.some(t=>t.id===id))throw Error('Unknown notification');
- try {return {subject:await readFile(resolve(root,'templates',id+'.subject.txt'),'utf8'),body:await readFile(resolve(root,'templates',id+'.liquid'),'utf8')};}
- catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}
+ const optional=async(path:string)=>{try{return await readFile(path,'utf8');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return '';throw e;}};
+ const value={subject:await optional(resolve(root,'templates',id+'.subject.txt')),body:await optional(resolve(root,'templates',id+'.liquid'))};
+ return value.subject||value.body?value:null;
+}
+export async function saveForm(root:string,input:unknown){
+ const {subjects,...values}=z.object({subjects:z.object({'order-confirmation':z.string().max(2000),'shipping-confirmation':z.string().max(2000)}).strict()}).passthrough().parse(input);
+ const settings=settingsSchema.parse(values);
+ if(settings.allowUpdates&&!settings.validated)throw Error('Read and review the selected stores before enabling updates');
+ for(const n of notifications)if(/[\r\n]/.test(subjects[n.id]))throw Error('Email subjects must be a single line');
+ if(settings.allowUpdates)for(const id of settings.selected){const value=await source(root,id);if(!subjects[id].trim()||!value?.body)throw Error('Enter an email subject and choose a body file for every selected notification');validateTemplateSource({subject:subjects[id],body:value.body},id);}
+ for(const n of notifications)await atomicFile(resolve(root,'templates',n.id+'.subject.txt'),subjects[n.id]);
+ return saveSettings(root,settings);
 }
 export async function saveSettings(root:string,input:unknown) {
  const settings=settingsSchema.parse(input);
@@ -32,7 +42,7 @@ export async function saveSettings(root:string,input:unknown) {
  try{previous=settingsSchema.parse(JSON.parse(await readFile(resolve(root,'settings.json'),'utf8')));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  // A new store or notification needs a fresh read/review before writes can be enabled.
  if(previous && (JSON.stringify(previous.stores)!==JSON.stringify(settings.stores)||JSON.stringify(previous.selected)!==JSON.stringify(settings.selected))) {settings.validated=false;settings.allowUpdates=false;}
- if(settings.allowUpdates){if(!settings.validated)throw Error('Read and review the selected stores before enabling updates');for(const id of settings.selected){const value=await source(root,id);if(!value)throw Error('Choose a subject and body file for every selected notification');validateTemplateSource(value,id);}}
+ if(settings.allowUpdates){if(!settings.validated)throw Error('Read and review the selected stores before enabling updates');for(const id of settings.selected){const value=await source(root,id);if(!value?.subject.trim()||!value.body)throw Error('Choose a subject and body file for every selected notification');validateTemplateSource(value,id);}}
  await mkdir(root,{recursive:true});await atomicJson(resolve(root,'settings.json'),settings);
  if(settings.stores.length){
   const config=configSchema.parse({adapterValidated:settings.validated,operator:settings.operator,version:'desktop-v1',concurrency:1,intervalMs:5000,

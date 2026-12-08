@@ -11,7 +11,7 @@ try{
  const page=await application.firstWindow();await page.waitForSelector('#save');
  const invoke=async(name:string,data?:unknown)=>page.evaluate(async({name,data})=>{const result=await (window as any).desktop.call(name,data);if(!result.ok)throw Error(result.error);return result.value;},{name,data});
  assert.equal(await page.locator('#server').count(),0);assert.equal(await page.locator('#pair').count(),0);
- await page.locator('#operator').fill('Test operator');await page.locator('#stores').fill('https://admin.shopify.com/store/synthetic-a\nsynthetic-b');await page.locator('#select-shipping-confirmation').uncheck();await page.locator('#save').click();await page.getByText('Settings saved.',{exact:true}).waitFor();
+ await page.locator('#operator').fill('Test operator');await page.locator('#stores').fill('https://admin.shopify.com/store/synthetic-a\nsynthetic-b');await page.locator('#select-shipping-confirmation').uncheck();await page.locator('#subject-order-confirmation').fill('Initial {{name}} subject');await page.locator('#save').click();await page.getByText('Settings saved.',{exact:true}).waitFor();
  assert.deepEqual((await invoke('status')).settings.stores,['synthetic-a','synthetic-b']);
  // Real bundled Chromium, intercepted local fixtures only. Never allow a network request to Shopify.
  await application.evaluate(async({app,dialog})=>{
@@ -48,7 +48,7 @@ try{
  for(let i=0;i<200;i++){const s=await invoke('status');if(!s.operation.busy&&s.operation.history.length)break;await page.waitForTimeout(100);}
  let state=await invoke('status');assert.equal(state.operation.history[0].state,'completed');assert.equal(state.operation.history[0].results.length,2);
  await mkdir(resolve(root,'templates'),{recursive:true});await writeFile(resolve(root,'templates/order-confirmation.subject.txt'),'New {{name}} subject');await writeFile(resolve(root,'templates/order-confirmation.liquid'),'New body {{ order.name }}\n');
- await invoke('save',{...state.settings,validated:true,allowUpdates:true});await fixtureConfig();await page.waitForTimeout(1200);await page.locator('#update').click();
+ await page.locator('#subject-order-confirmation').fill('New {{name}} subject');await page.waitForTimeout(1200);assert.equal(await page.locator('#subject-order-confirmation').inputValue(),'New {{name}} subject');await page.locator('#validated').check();await page.locator('#allowUpdates').check();await page.locator('#save').click();await page.getByText('Settings saved.',{exact:true}).waitFor();assert.equal((await invoke('status')).sources[0].subject,'New {{name}} subject');assert.equal(await page.getByRole('button',{name:'Choose subject file'}).count(),0);await fixtureConfig();await page.waitForTimeout(1200);await page.locator('#update').click();
  for(let i=0;i<250;i++){const s=await invoke('status');if(!s.operation.busy&&s.operation.history[0]?.type==='update')break;await page.waitForTimeout(100);}
  state=await invoke('status');assert.equal(state.operation.history[0].state,'completed');assert.equal(state.operation.history[0].results.length,2);
  const saved=await application.evaluate(()=> (globalThis as any).fixtureSaved);assert.equal(saved['synthetic-a'].subject,'New {{name}} subject');assert.equal(saved['synthetic-b'].body,'New body {{ order.name }}\n');

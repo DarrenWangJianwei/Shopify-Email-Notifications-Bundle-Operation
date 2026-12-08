@@ -3,7 +3,7 @@ import { readFile, mkdir, unlink } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { defaults, notifications, settingsSchema, saveSettings, source, type Settings } from './model.js';
+import { defaults, notifications, settingsSchema, saveSettings, saveForm, source, type Settings } from './model.js';
 import { atomicFile, atomicJson } from './storage.js';
 import { DesktopController } from './controller.js';
 
@@ -41,11 +41,11 @@ async function action(name:string,data:any){
    }
   } else {
    if(controller.busy)throw Error('Finish the current operation before changing settings');
-   if(name==='save')settings=await saveSettings(root,data);
+   if(name==='save')settings=await saveForm(root,data);
    else if(name==='import'){
-    const id=z.enum(['order-confirmation','shipping-confirmation']).parse(data?.id),field=z.enum(['subject','body']).parse(data?.field);
-    const picked=await dialog.showOpenDialog(window,{title:field==='subject'?'Choose the approved subject text file':'Choose the complete approved Liquid / HTML file',properties:['openFile'],filters:[{name:'Notification source',extensions:field==='subject'?['txt']:['liquid','html','txt']}]});
-    if(!picked.canceled){const bytes=await readFile(picked.filePaths[0]);if(bytes.length>5*1024*1024)throw Error('Choose a file smaller than 5 MB');let text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');if(field==='subject')text=text.replace(/[\r\n]+$/,'');else text=text.replace(/\r\n/g,'\n');if(!text.trim())throw Error('The selected file is empty');await atomicFile(resolve(root,'templates',id+(field==='body'?'.liquid':'.subject.txt')),text);settings=await saveSettings(root,{...settings,allowUpdates:false});}
+    const id=z.enum(['order-confirmation','shipping-confirmation']).parse(data?.id),field=z.literal('body').parse(data?.field);
+    const picked=await dialog.showOpenDialog(window,{title:'Choose the complete approved Liquid / HTML file',properties:['openFile'],filters:[{name:'Notification source',extensions:['liquid','html','txt']}]});
+    if(!picked.canceled){const bytes=await readFile(picked.filePaths[0]);if(bytes.length>5*1024*1024)throw Error('Choose a file smaller than 5 MB');let text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');text=text.replace(/\r\n/g,'\n');if(!text.trim())throw Error('The selected file is empty');await atomicFile(resolve(root,'templates',id+'.liquid'),text);settings=await saveSettings(root,{...settings,allowUpdates:false});}
    }else throw Error('Unknown action');
   }
   return status();
