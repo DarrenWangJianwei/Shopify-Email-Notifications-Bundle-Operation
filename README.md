@@ -10,4 +10,4 @@ For maintainers: `npm ci`, `npx playwright install chromium`, `npm run check`, `
 
 The former web service has been removed from this repository. Existing Railway deployments are not automatically stopped by this change; see the migration instructions before retiring them.
 
-MacBook packaging is prepared for separate Apple Silicon and Intel DMG builds. See [MACOS_DESKTOP.md](MACOS_DESKTOP.md) for Mac runner build status, pilot signing limits and distribution instructions.
+Version 1.7.0 MacBook pilot installers have been built and tested on native Apple Silicon and Intel runners. See [MACOS_DESKTOP.md](MACOS_DESKTOP.md) for Mac runner build status, pilot signing limits and distribution instructions.
