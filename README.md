@@ -12,7 +12,7 @@ For development: `npm ci`, `npx playwright install chromium`, `npm run check`, `
 
 ## Public download website
 
-The independent service in `download-site/` has no visitor login and serves no Shopify credentials or store operations. Railway uses branch `feature/railway`, Root Directory `/download-site` and Config File Path `/download-site/railway.json`. See [website deployment](download-site/README.md). The old hosted editor and VNC service are retired.
+The independent service in `download-site/` has no visitor login and serves no Shopify credentials or store operations. Railway uses branch `feature/railway`, Root Directory `/` and Config File Path `/railway.json`. See [website deployment](download-site/README.md). The old hosted editor and VNC service are retired.
 
 ## Project layout
 
