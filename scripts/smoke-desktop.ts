@@ -2,6 +2,7 @@ import { _electron as electron } from 'playwright';
 import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+await mkdir(resolve('work'),{recursive:true});
 const profile=await mkdtemp(resolve('work','standalone-smoke-')),root=resolve(profile,'worker-data');
 const executable=process.env.DESKTOP_SMOKE_EXE||resolve(process.platform==='darwin'?'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron':'node_modules/electron/dist/electron.exe');
 const packaged=!!process.env.DESKTOP_SMOKE_EXE;

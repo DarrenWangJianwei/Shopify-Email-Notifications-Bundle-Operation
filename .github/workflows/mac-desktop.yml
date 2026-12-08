@@ -6,6 +6,9 @@ on:
       - codex/mac-installer-*
 permissions:
   contents: read
+concurrency:
+  group: mac-desktop-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     name: macOS ${{ matrix.arch }}
