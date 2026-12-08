@@ -1,5 +1,15 @@
 node_modules/
 .private/
 artifacts/
-config/local.json
+/config/
 work/
+
+dist/
+.env
+.env.*
+
+/templates/
+
+desktop-dist/
+.desktop-browsers/
+outputs/desktop/

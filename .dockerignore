@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!download-site/
+!download-site/package.json
+!download-site/server.mjs
+!download-site/public/
+!download-site/public/**
