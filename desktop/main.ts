@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { defaults, notifications, settingsSchema, saveSettings, saveForm, source, type Settings } from './model.js';
 import { atomicFile, atomicJson } from './storage.js';
 import { notificationId, notificationTiers } from './catalog.js';
-import { DesktopController } from './controller.js';
+import type { DesktopController } from './controller.js';
 
 if(!app.isPackaged && process.env.DESKTOP_TEST_DATA_DIR)app.setPath('userData',resolve(process.env.DESKTOP_TEST_DATA_DIR));
 if(app.isPackaged)process.env.PLAYWRIGHT_BROWSERS_PATH=resolve(process.resourcesPath,'playwright');
@@ -15,8 +15,8 @@ const here=typeof __dirname==='string'?__dirname:dirname(fileURLToPath(import.me
 const page=pathToFileURL(resolve(here,'public/index.html')).href;
 let window:BrowserWindow,controller:DesktopController,settings:Settings={...defaults},busy=false,closing=false;
 async function exists(path:string){try{await readFile(path);return true;}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return false;throw e;}}
-async function protectSession(){const path=resolve(privateDir,'session.json');if(await exists(path)){if(!safeStorage.isEncryptionAvailable())throw Error('Windows credential encryption is unavailable');await atomicFile(resolve(privateDir,'desktop-session.bin'),safeStorage.encryptString(await readFile(path,'utf8')));await unlink(path);}}
-async function restoreSession(){if(!safeStorage.isEncryptionAvailable())throw Error('Windows credential encryption is unavailable');const path=resolve(privateDir,'session.json');if(!await exists(path)&&await exists(resolve(privateDir,'desktop-session.bin')))await atomicFile(path,safeStorage.decryptString(await readFile(resolve(privateDir,'desktop-session.bin'))));}
+async function protectSession(){const path=resolve(privateDir,'session.json');if(await exists(path)){if(!safeStorage.isEncryptionAvailable())throw Error('Secure credential storage is unavailable on this computer');await atomicFile(resolve(privateDir,'desktop-session.bin'),safeStorage.encryptString(await readFile(path,'utf8')));await unlink(path);}}
+async function restoreSession(){if(!safeStorage.isEncryptionAvailable())throw Error('Secure credential storage is unavailable on this computer');const path=resolve(privateDir,'session.json');if(!await exists(path)&&await exists(resolve(privateDir,'desktop-session.bin')))await atomicFile(path,safeStorage.decryptString(await readFile(resolve(privateDir,'desktop-session.bin'))));}
 async function status(){return {catalog:notifications,tiers:notificationTiers,settings,operation:controller.status(),hasSession:await exists(resolve(privateDir,'desktop-session.bin'))||await exists(resolve(privateDir,'session.json')),sources:await Promise.all(notifications.map(async n=>{const s=await source(root,n.id);return {id:n.id,name:n.name,subject:s?.subject??'',bodyCharacters:s?.body.length??0};}))};}
 async function action(name:string,data:any){
  if(name==='status')return status();
@@ -70,6 +70,7 @@ if(!app.requestSingleInstanceLock())app.quit();else {
    await unlink(path);
   }
   await protectSession();
+  const { DesktopController }=await import('./controller.js');
   controller=await DesktopController.create(root,{before:restoreSession,after:protectSession});
   window=new BrowserWindow({width:1100,height:880,minWidth:780,minHeight:650,title:'Shopify Notification Manager',webPreferences:{preload:resolve(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',(e,url)=>{if(url!==page)e.preventDefault();});

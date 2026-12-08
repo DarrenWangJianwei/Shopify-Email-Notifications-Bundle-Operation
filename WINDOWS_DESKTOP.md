@@ -1,12 +1,12 @@
 # Standalone Shopify Notification Manager
 
-Version 1.6 runs directly on Windows x64. No website, Railway service, dashboard password, pairing code, Node installation or source checkout is needed by users. Internet access to Shopify is still required. This is a computer application, not an app installed into individual stores.
+Version 1.7 runs directly on Windows x64. No website, Railway service, dashboard password, pairing code, Node installation or source checkout is needed by users. Internet access to Shopify is still required. This is a computer application, not an app installed into individual stores.
 
 The app has four separate pages: **Stores Configuration**, **Email templates**, **Actions**, and **Monitor process**. Step 1 saves your name and stores with **Save stores**. Step 2 contains the Customer, Staff and Fulfillment request tiers and saves their selections, subjects, body files and review settings with **Save templates**. Unsaved template drafts are retained while navigating or saving store details. Save store changes before saving templates or starting actions. Steps 3 and 4 provide the existing actions and progress monitor. Read and Update open step 4 automatically; the percentage reflects completed stores rather than estimated time.
 
 ## Getting started
 
-1. Install `Shopify-Notification-Manager-Setup-1.6.0.exe` and open **Shopify Notification Manager**. This pilot installer is unsigned; trusted publisher signing and dependency security review are still required before broad distribution.
+1. Install `Shopify-Notification-Manager-Setup-1.7.0.exe` and open **Shopify Notification Manager**. This pilot installer is unsigned; trusted publisher signing and dependency security review are still required before broad distribution.
 2. Enter your name. Paste one Shopify admin URL or store ID per line, then click **Save stores** and continue to **Email templates**. Start with a test store.
 3. On **Email templates**, expand the Customer, Staff or Fulfillment request tier and select the notifications to work with. Enter the email subject directly for each selected notification (Liquid such as `{{name}}` is supported), and choose the complete approved body `.liquid`/`.html` file. Click **Save templates** after editing subjects. Existing subjects are prefilled when upgrading. Body files are copied into app storage; choose them again to import a new revision. Body files must be UTF-8; CRLF is normalized to LF.
 4. On the **Actions** page, select exactly one store and click **Log into Shopify**. Finish login/MFA in the separate local browser. Open the expected store, then click **Save login** in the app.
@@ -30,7 +30,7 @@ At startup, locks with a confirmed dead PID are removed; an active or unreadable
 
 ## Upgrade from the paired desktop pilot
 
-Close the old app/helper before installing 1.6.0. Existing desktop stores, sources, sessions and backups are kept. The old dashboard/computer-name settings are discarded, with a backup in `settings-before-standalone.json`; update approval resets. Settings and sessions in a separate developer checkout are not imported automatically.
+Close the old app/helper before installing 1.7.0. Existing desktop stores, sources, sessions and backups are kept. The old dashboard/computer-name settings are discarded, with a backup in `settings-before-standalone.json`; update approval resets. Settings and sessions in a separate developer checkout are not imported automatically.
 
 The standalone app ignores old pairing credentials. Before retiring the cloud service, revoke old computer pairings through its dashboard and stop any CLI helpers. The web service, broker, VNC and Railway deployment sources have been removed from this project; this change does **not** stop or delete an already deployed Railway service. After confirming the standalone pilot works, stop/delete that service in Railway to avoid ongoing hosting charges. Preserve any cloud records your organization needs first.
 
@@ -46,8 +46,10 @@ npm run desktop
 npm run package:win
 ```
 
-The installer is written to `outputs/desktop/Shopify-Notification-Manager-Setup-1.6.0.exe`. Electron and the pinned Playwright Chromium are bundled. No local configuration, actual approved templates, Shopify credentials or artifacts are included. The desktop page has isolated rendering, a narrow local IPC interface and no HTTP listener or remote navigation. The shared browser engine is under `engine/`; the advanced CLI is retained.
+The installer is written to `outputs/desktop/Shopify-Notification-Manager-Setup-1.7.0.exe`. Electron and the pinned Playwright Chromium are bundled. No local configuration, actual approved templates, Shopify credentials or artifacts are included. The desktop page has isolated rendering, a narrow local IPC interface and no HTTP listener or remote navigation. The shared browser engine is under `engine/`; the advanced CLI is retained.
 
 `scripts/smoke-desktop.ts` tests the packaged interface with an isolated profile and intercepted synthetic stores, including login, session encryption, multi-store reads/updates, original backups and history. Set `DESKTOP_SMOKE_EXE` to the unpacked app executable. It makes no network requests to real Shopify. Do not use its synthetic confirmation responses for a live run.
 
 This pilot has no automatic updater. Organization signing, publisher identity and icon, clean-machine standard-user validation and dependency security review remain release work. Previously reported advisories in Zod 3 and packaging dependencies remain documented; the runtime major version was retained for compatibility. Recalibrate UI selectors after Shopify changes. Use the workflow only within your organization's authorized Shopify access and applicable agreements.
+
+Version 1.7.0 fixes bundled-browser initialization before Playwright loads. The Windows installer is `Shopify-Notification-Manager-Setup-1.7.0.exe`; MacBook builds and verified native test results are described in [MACOS_DESKTOP.md](MACOS_DESKTOP.md).

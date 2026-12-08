@@ -9,3 +9,5 @@ The desktop catalog contains 62 available notification entries: 54 Customer noti
 For maintainers: `npm ci`, `npx playwright install chromium`, `npm run check`, `npm run check:desktop`, `npm test`, `npm run desktop`, and `npm run package:win`. See [CLI.md](CLI.md) for the retained advanced CLI and recovery process. This is an unsigned pilot release, with signing and security release review still outstanding.
 
 The former web service has been removed from this repository. Existing Railway deployments are not automatically stopped by this change; see the migration instructions before retiring them.
+
+Version 1.7.0 MacBook pilot installers have been built and tested on native Apple Silicon and Intel runners. See [MACOS_DESKTOP.md](MACOS_DESKTOP.md) for Mac runner build status, pilot signing limits and distribution instructions.

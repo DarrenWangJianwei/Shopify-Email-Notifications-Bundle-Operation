@@ -2,12 +2,14 @@ import { _electron as electron } from 'playwright';
 import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+await mkdir(resolve('work'),{recursive:true});
 const profile=await mkdtemp(resolve('work','standalone-smoke-')),root=resolve(profile,'worker-data');
-const executable=process.env.DESKTOP_SMOKE_EXE||resolve('node_modules/electron/dist/electron.exe');
+const executable=process.env.DESKTOP_SMOKE_EXE||resolve(process.platform==='darwin'?'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron':'node_modules/electron/dist/electron.exe');
 const packaged=!!process.env.DESKTOP_SMOKE_EXE;
-const env={...process.env,DESKTOP_TEST_DATA_DIR:packaged?'':profile};delete env.ELECTRON_RUN_AS_NODE;
+const env={...process.env,DESKTOP_TEST_DATA_DIR:packaged?'':profile,...(packaged?{PLAYWRIGHT_BROWSERS_PATH:resolve(profile,'empty-browser-cache')}:{})};delete env.ELECTRON_RUN_AS_NODE;
 const application=await electron.launch({executablePath:executable,args:packaged?[`--user-data-dir=${profile}`]:['.',`--user-data-dir=${profile}`],env,timeout:30000});
 try{
+ if(packaged)await application.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');const pw=require('playwright'),path=process.getBuiltinModule('path');const expected=path.join(process.resourcesPath,'playwright');if(!pw.chromium.executablePath().startsWith(expected+path.sep))throw Error('Packaged Chromium resolved outside bundled resources');});
  const page=await application.firstWindow();await page.waitForSelector('#save-stores');
  const invoke=async(name:string,data?:unknown)=>page.evaluate(async({name,data})=>{const result=await (window as any).desktop.call(name,data);if(!result.ok)throw Error(result.error);return result.value;},{name,data});
  assert.equal(await page.locator('#server').count(),0);assert.equal(await page.locator('#pair').count(),0);await page.locator('#select-order-confirmation').waitFor({state:'attached'});assert.equal(await page.locator('#templates input[type=checkbox]').count(),62);assert.equal(await page.locator('#templates input[type=checkbox]:checked').count(),2);assert.equal(await page.locator('details.notification-tier').count(),3);assert.equal(await page.locator('[data-tier=staff] input[type=checkbox]').count(),7);assert.equal(await page.locator('[data-tier=fulfillment-request] input[type=checkbox]').count(),1);assert.equal(await page.locator('#select-new-change-request').count(),0);assert.match(await page.locator('[data-tier=staff]').textContent()||'',/New change request.*Not available/);

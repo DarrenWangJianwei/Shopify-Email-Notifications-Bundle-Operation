@@ -1,7 +1,7 @@
 {
   "name": "shopify-notification-rollout",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,7 +14,8 @@
     "build:desktop": "node scripts/build-desktop.mjs",
     "desktop": "npm run build:desktop && electron .",
     "package:win": "npm run build:desktop && node scripts/prepare-browser.mjs && electron-builder --win nsis --x64 --publish never",
-    "check:desktop": "tsc --noEmit -p tsconfig.desktop.json"
+    "check:desktop": "tsc --noEmit -p tsconfig.desktop.json",
+    "package:mac": "node scripts/package-mac.mjs"
   },
   "dependencies": {
     "playwright": "1.56.1",
