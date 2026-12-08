@@ -1,0 +1,67 @@
+name: Publish desktop pilot downloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/download-site-170]
+    paths: [.github/workflows/publish-downloads.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
+      - run: npm run package:win
+      - name: Smoke test packaged app with synthetic stores
+        env:
+          DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/win-unpacked/Shopify Notification Manager.exe
+        run: npx tsx scripts/smoke-desktop.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-windows-installer
+          path: outputs/desktop/Shopify-Notification-Manager-Setup-1.7.0.exe
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-windows-installer
+          path: release
+      - name: Download previously validated native Mac installers
+        run: |
+          gh run download 48001178576 -n Shopify-Notification-Manager-mac-arm64 -D mac-arm64
+          gh run download 48001178576 -n Shopify-Notification-Manager-mac-x64 -D mac-x64
+          find mac-arm64 mac-x64 -name '*.dmg' -exec cp {} release/ \;
+      - name: Verify original Mac digests and create release checksums
+        run: |
+          cd release
+          echo '5533c907eae89158a1f1096a7f21530a019e1227b602f140a2708b906347e677  Shopify-Notification-Manager-1.7.0-mac-arm64.dmg' | sha256sum -c -
+          echo '958133657f316358ebe71bd26f88a87444951ec5a090257a9b83afee25a84c06  Shopify-Notification-Manager-1.7.0-mac-x64.dmg' | sha256sum -c -
+          sha256sum *.exe *.dmg > SHA256SUMS.txt
+      - name: Publish pilot release without replacing existing assets
+        run: |
+          gh release create desktop-v1.7.0 release/* --target "$GITHUB_SHA" --prerelease --title 'Shopify Notification Manager 1.7.0 — pilot' --notes 'Standalone Windows x64 and native Apple Silicon / Intel Mac pilot installers. Bundled browser; no Node.js installation needed. Windows is unsigned. macOS builds are ad-hoc signed, not Developer ID signed or notarized; company IT approval may be required. Sessions and backups stay local. Read and review templates before enabling writes. See SHA256SUMS.txt for checksums.'
