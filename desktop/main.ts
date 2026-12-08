@@ -42,7 +42,8 @@ async function action(name:string,data:any){
    }
   } else {
    if(controller.busy)throw Error('Finish the current operation before changing settings');
-   if(name==='save')settings=await saveForm(root,data);
+   if(name==='save-stores'){const values=z.object({operator:z.string(),stores:z.array(z.string())}).strict().parse(data);settings=await saveSettings(root,{...settings,...values});}
+   else if(name==='save')settings=await saveForm(root,data);
    else if(name==='import'){
     const id=notificationId.parse(data?.id),field=z.literal('body').parse(data?.field);
     const picked=await dialog.showOpenDialog(window,{title:'Choose the complete approved Liquid / HTML file',properties:['openFile'],filters:[{name:'Notification source',extensions:['liquid','html','txt']}]});
