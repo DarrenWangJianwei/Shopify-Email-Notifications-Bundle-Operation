@@ -1,10 +1,19 @@
 const $=id=>document.getElementById(id);let current,busy=false,dirty=false,targets=[],pageNumber=1;
-let ids=[],catalog=[];
-function buildTemplates(items){
- catalog=items;ids=items.map(n=>n.id);let category;
- for(const item of items){
-  if(category?.dataset.group!==item.group){category=document.createElement('details');category.className='template-group';category.dataset.group=item.group;category.open=items.some(n=>n.group===item.group&&current?.settings.selected.includes(n.id));const summary=document.createElement('summary');summary.textContent=item.group;category.append(summary);$('templates').append(category);}
-  const box=document.createElement('div');box.className='notification';box.innerHTML=`<label class="check"><input id="select-${item.id}" type="checkbox">${item.name}</label><small id="source-${item.id}">No body file chosen</small><div class="actions"><label class="subject-field">Email subject<input id="subject-${item.id}" type="text" maxlength="2000" placeholder="Enter email subject (Liquid is supported)"></label><button data-template="${item.id}" data-field="body">Choose body file</button></div>`;category.append(box);
+let ids=[],catalog=[],tiers=[];
+function buildTemplates(items,tierList){
+ catalog=items;tiers=tierList;ids=items.map(n=>n.id);
+ for(const tier of tierList){
+  const entries=items.filter(n=>n.tier===tier.id);const container=document.createElement('details');container.className='notification-tier';container.dataset.tier=tier.id;container.open=entries.some(n=>current.settings.selected.includes(n.id));
+  const heading=document.createElement('summary');heading.textContent=`${tier.name} (${entries.length})`;container.append(heading);$('templates').append(container);
+  if(!entries.length){const note=document.createElement('p');note.className='hint';note.textContent='No entries provided yet.';container.append(note);}
+  let category;
+  for(const item of entries){
+   if(tier.id==='customer'){
+    if(category?.dataset.group!==item.group){category=document.createElement('details');category.className='template-group';category.dataset.group=item.group;category.open=entries.some(n=>n.group===item.group&&current.settings.selected.includes(n.id));const summary=document.createElement('summary');summary.textContent=item.group;category.append(summary);container.append(category);}
+   }else category=container;
+   const box=document.createElement('div');box.className='notification';box.innerHTML=`<label class="check"><input id="select-${item.id}" type="checkbox">${item.name}</label><small id="source-${item.id}">No body file chosen</small><div class="actions"><label class="subject-field">Email subject<input id="subject-${item.id}" type="text" maxlength="2000" placeholder="Enter email subject (Liquid is supported)"></label><button data-template="${item.id}" data-field="body">Choose body file</button></div>`;category.append(box);
+  }
+  for(const name of tier.unavailable){const note=document.createElement('p');note.className='unavailable-template';note.textContent=`${name} — Not available`;container.append(note);}
  }
 }
 function showPage(number){
@@ -12,7 +21,7 @@ function showPage(number){
  for(const [index,id] of ['setup','run-page','monitor-page'].entries()){const selected=index+1===number;$(id).hidden=!selected;const button=$('step-'+(index+1));if(selected)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');}
  document.querySelector(`#${['setup-title','run-title','monitor-title'][number-1]}`)?.focus({preventScroll:true});window.scrollTo(0,0);
 }
-function friendlyTemplate(id){return catalog.find(n=>n.id===id)?.name||id||'—';}
+function friendlyTemplate(id){const item=catalog.find(n=>n.id===id);if(!item)return id||'—';const tier=tiers.find(t=>t.id===item.tier)?.name||'';return `${tier} · ${item.name}`;}
 function paintMonitor(op){
  const job=op.current||op.history[0];const completed=job?.results.filter(r=>r.state==='completed').length||0,total=job?.stores.length||0,failed=job?.results.filter(r=>r.state==='failed').length||0;
  const percent=total?Math.floor(completed/total*100):0;
@@ -24,7 +33,7 @@ function paintMonitor(op){
  $('progress').textContent=job?`${failed} failed · ${Math.max(0,total-(job.results.length))} ${job.state==='running'?'remaining':'not processed'}`:'Start a Read or Update on step 2 to see its progress here.';
 }
 async function call(name,data){const result=await window.desktop.call(name,data);if(!result.ok)throw Error(result.error);return result.value;}
-function paint(s,fields=false){current=s;if(!ids.length)buildTemplates(s.catalog);const op=s.operation,active=busy||op.busy,login=op.phase==='login';$('status').textContent=op.busy?(login?'Shopify login':op.phase):op.blocked?'Review required':'Ready';
+function paint(s,fields=false){current=s;if(!ids.length)buildTemplates(s.catalog,s.tiers);const op=s.operation,active=busy||op.busy,login=op.phase==='login';$('status').textContent=op.busy?(login?'Shopify login':op.phase):op.blocked?'Review required':'Ready';
  if(fields){$('operator').value=s.settings.operator;$('stores').value=s.settings.stores.join('\n');for(const id of ids)$('select-'+id).checked=s.settings.selected.includes(id);$('validated').checked=s.settings.validated;$('allowUpdates').checked=s.settings.allowUpdates;dirty=false;}
  for(const item of s.sources){if(fields)$('subject-'+item.id).value=item.subject;$('source-'+item.id).textContent=item.bodyCharacters?`${item.bodyCharacters.toLocaleString()} body characters · Subject: ${item.subject||'(enter subject)'}`:item.subject?'Subject ready · Choose body file':'No body file chosen';}
  for(const el of document.querySelectorAll('#setup input, #setup textarea, #setup button'))el.disabled=active;
