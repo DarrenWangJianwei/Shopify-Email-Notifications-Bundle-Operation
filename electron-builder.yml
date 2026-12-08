@@ -1,0 +1,33 @@
+appId: com.pthreemedia.shopify-notification-manager
+productName: Shopify Notification Manager
+asar: true
+directories:
+  output: outputs/desktop
+files:
+  - desktop-dist/**/*
+  - package.json
+asarUnpack:
+  - node_modules/playwright*/**/*
+extraResources:
+  - from: .desktop-browsers
+    to: playwright
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  artifactName: Shopify-Notification-Manager-Setup-${version}.${ext}
+
+# Ad-hoc pilot builds only. Trusted Mac distribution needs Developer ID + notarization.
+mac:
+  target: dmg
+  category: public.app-category.business
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  artifactName: Shopify-Notification-Manager-${version}-mac-${arch}.${ext}

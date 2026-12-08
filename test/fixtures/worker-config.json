@@ -1,0 +1,23 @@
+{
+  "adapterValidated": false,
+  "operator": "Railway test operator",
+  "version": "railway-readonly-v1",
+  "concurrency": 1,
+  "intervalMs": 5000,
+  "stores": [{"id":"bkstr-9975","wave":"pilot","templates":{
+    "order-confirmation":"/email_templates/order_confirmation/edit",
+    "shipping-confirmation":"/email_templates/shipping_confirmation/edit"
+  }}],
+  "templates": [
+    {"id":"order-confirmation","subject":"templates/order-confirmation.subject.txt","body":"templates/order-confirmation.liquid"},
+    {"id":"shipping-confirmation","subject":"templates/shipping-confirmation.subject.txt","body":"templates/shipping-confirmation.liquid"}
+  ],
+  "adapter": {
+    "bodyType":"codemirror",
+    "title":"role=heading[level=1]",
+    "titles":{"order-confirmation":"Edit Order confirmation","shipping-confirmation":"Edit Shipping confirmation"},
+    "subject":"input[id=\"P0-0\"]",
+    "body":".cm-editor .cm-content[contenteditable=\"true\"]",
+    "save":"button[data-save-bar-action=\"save\"]"
+  }
+}

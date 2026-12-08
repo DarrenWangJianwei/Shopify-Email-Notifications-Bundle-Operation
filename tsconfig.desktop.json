@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  },
+  "include": [
+    "desktop/**/*.ts",
+    "engine/**/*.ts",
+    "src/**/*.ts"
+  ]
+}

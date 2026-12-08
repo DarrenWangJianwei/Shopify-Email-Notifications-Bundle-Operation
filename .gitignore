@@ -1,0 +1,15 @@
+node_modules/
+.private/
+artifacts/
+config/local.json
+work/
+
+dist/
+.env
+.env.*
+!.env.railway.example
+config/railway.json
+
+desktop-dist/
+.desktop-browsers/
+outputs/desktop/

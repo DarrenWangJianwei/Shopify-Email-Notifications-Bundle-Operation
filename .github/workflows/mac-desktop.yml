@@ -1,0 +1,68 @@
+name: Build Mac desktop pilot
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/mac-installer-*
+permissions:
+  contents: read
+jobs:
+  mac:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            appDirectory: mac-arm64
+          - runner: macos-15-intel
+            arch: x64
+            appDirectory: mac
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - name: Check native runner architecture
+        run: node -e "if(process.platform!=='darwin'||process.arch!=='${{ matrix.arch }}')process.exit(1)"
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
+      - name: Build architecture-specific DMG
+        run: npm run package:mac -- ${{ matrix.arch }}
+      - name: Check ad-hoc package signature
+        run: codesign --verify --deep --strict --verbose=2 "outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app"
+      - name: Check application and bundled browser with synthetic stores
+        env:
+          DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app/Contents/MacOS/Shopify Notification Manager
+        run: npx tsx scripts/smoke-desktop.ts
+      - name: Write checksums
+        run: shasum -a 256 outputs/desktop/*.dmg > outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
+      - name: Upload pilot installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shopify-Notification-Manager-mac-${{ matrix.arch }}
+          path: |
+            outputs/desktop/*.dmg
+            outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test screenshots for diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}-test-screenshots
+          path: work/*.png
+          if-no-files-found: ignore
+          retention-days: 7
