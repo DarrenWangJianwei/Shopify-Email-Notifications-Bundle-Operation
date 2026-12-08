@@ -1,14 +1,14 @@
 node_modules/
 .private/
 artifacts/
-config/local.json
+/config/
 work/
 
 dist/
 .env
 .env.*
-!.env.railway.example
-config/railway.json
+
+/templates/
 
 desktop-dist/
 .desktop-browsers/
