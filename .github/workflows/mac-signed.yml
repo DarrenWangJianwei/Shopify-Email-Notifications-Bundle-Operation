@@ -2,7 +2,7 @@ name: Build signed and notarized Mac installers
 on:
   workflow_dispatch:
   push:
-    tags: ['signed-mac-v*']
+    tags: ['signed-mac-v*', 'desktop-release-v*']
 permissions:
   contents: read
 jobs:
@@ -92,7 +92,9 @@ jobs:
       - name: Exercise signed app and bundled browser with synthetic stores
         env:
           DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app/Contents/MacOS/Shopify Notification Manager
-        run: npx tsx scripts/smoke-desktop.ts
+        run: |
+          npx tsx scripts/smoke-desktop.ts
+          npx tsx scripts/smoke-template-import.ts
       - name: Notarize and staple final disk image
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -113,3 +115,69 @@ jobs:
             outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 14
+
+  windows:
+    if: startsWith(github.ref, 'refs/tags/desktop-release-v')
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
+      - run: npm run package:win
+      - name: Exercise packaged desktop and template import regression
+        env:
+          DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/win-unpacked/Shopify Notification Manager.exe
+        run: |
+          npx tsx scripts/smoke-desktop.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx tsx scripts/smoke-template-import.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer=Get-ChildItem outputs/desktop -Filter '*Setup-*.exe' | Select-Object -First 1
+          $hash=(Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          ($hash+'  '+$installer.Name) | Set-Content outputs/desktop/SHA256SUMS-windows.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            outputs/desktop/*Setup-*.exe
+            outputs/desktop/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 14
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/desktop-release-v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+      - name: Verify and publish tested installers
+        run: |
+          mkdir release
+          find downloaded -name '*.dmg' -exec cp {} release/ \;
+          find downloaded -name '*Setup-*.exe' -exec cp {} release/ \;
+          find downloaded -name 'SHA256SUMS*' -exec cat {} \; | awk '{n=$2;sub(/^.*\//,"",n);print $1 "  " n}' > release/SHA256SUMS.txt
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          test "$(find . -name '*.dmg' | wc -l)" -eq 2
+          test "$(find . -name '*.exe' | wc -l)" -eq 1
+          version=$(node -p "require('../package.json').version")
+          gh release create "desktop-v$version" ./*.dmg ./*.exe SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "Shopify Notification Manager $version — template import fix" --notes 'Fixes the Save templates / Choose body file deadlock. Body files can be chosen with unsaved template edits; subjects and selections survive imports and canceled/invalid file choices. Editing templates clears update approval; incomplete drafts remain editable and saves to Shopify still require complete approved templates. Mac installers are Developer ID signed and Apple notarized, including stapled app and DMG tickets. Windows remains unsigned. Native packaged regression and app/browser tests passed using synthetic stores only. Existing settings and local backups are preserved.'
