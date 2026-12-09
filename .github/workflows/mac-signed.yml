@@ -28,6 +28,9 @@ jobs:
           node-version: '22'
           architecture: ${{ matrix.arch }}
           cache: npm
+      - name: Use consistent OpenSSL implementation
+        run: |
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
       - name: Test archive conversion with a disposable certificate
         run: node scripts/check-mac-signing.mjs
       - name: Validate signing archive without printing its contents
