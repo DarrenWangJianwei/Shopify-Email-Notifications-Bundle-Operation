@@ -41,3 +41,35 @@ The bundled browser is initialized before the Playwright engine is loaded. Packa
 Official references: https://www.electron.build/v26/docs/mac/ and https://www.electron.build/v26/docs/features/multi-platform-build/.
 
 Verified installers are saved locally under `outputs/desktop/mac/` with their SHA256 files. The approved source-only build branch is `codex/mac-installer-170`; the working branch and repository default branch were not changed. The build snapshot excludes Shopify sessions, approved source templates, local configuration and run artifacts. The repository now explicitly uses full peer dependency resolution in `.npmrc` so clean Mac and Windows installs share the same lockfile behavior.
+
+## Signed and notarized builds
+
+The separate `.github/workflows/mac-signed.yml` builds Developer ID signed apps with hardened runtime, notarizes them, checks their team and Gatekeeper acceptance, exercises the signed packaged app and bundled browser, then notarizes/staples the final DMGs. These are untested until credentials are provided and the native jobs succeed. The existing pilot builds/downloads are unchanged.
+
+Add these repository Actions secrets under GitHub Settings > Secrets and variables > Actions:
+
+| Secret | Value |
+| --- | --- |
+| `MAC_CERTIFICATE_BASE64` | Base64-encoded `DeveloperID-Application.p12` |
+| `MAC_CERTIFICATE_PASSWORD` | The P12 Export Password, not the original PEM password |
+| `APPLE_ID` | The Apple Developer account email |
+| `APPLE_APP_SPECIFIC_PASSWORD` | A newly generated Apple app-specific password for notarization |
+
+Team ID `L5WF4L253J` and signing identity `Jianwei Wang (L5WF4L253J)` are configured in the workflow/profile. They are identifiers, not secrets. Never store a certificate's private key or passwords in source or chat. The certificate alone is insufficient for signing; the P12 must contain its matching private key.
+
+On the MacBook, copy the certificate data directly to the clipboard without printing it:
+
+```sh
+cd ~/AppleSigning
+base64 -i DeveloperID-Application.p12 | tr -d '\n' | pbcopy
+```
+
+Paste into the GitHub secret `MAC_CERTIFICATE_BASE64`. Clear the clipboard afterward with `pbcopy < /dev/null`.
+
+Generate a dedicated app-specific password at https://account.apple.com/ under Sign-In and Security > App-Specific Passwords. This is not your main Apple Account password. Two-factor authentication must be enabled.
+
+After adding all four secrets, trigger the signed workflow on the reviewed `feature/railway` commit using a new `signed-mac-v*` tag (for example, `signed-mac-v1.7.1-test1`). Manual dispatch is also supported when GitHub exposes the workflow on the default branch. Do not trigger on pull requests or grant signing secrets to unreviewed code. Native jobs may need entitlement adjustments for the bundled browser; never disable checks to publish a failing build.
+
+The signed workflow uploads `signed-mac-arm64` and `signed-mac-x64` artifacts after verification. It does not publish a release or alter website links. Test installation on a clean Mac, then publish a new reviewed version and checksums before updating the public downloads. Do not overwrite the old release's installers in place.
+
+Local signed build (maintainer): set `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` privately, then run `npm run package:mac -- arm64 --signed` (or native `x64`). Without `--signed`, the existing ad-hoc pilot behavior is preserved. A signed build fails early if a required credential is absent.

@@ -1,0 +1,76 @@
+name: Build signed and notarized Mac installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['signed-mac-v*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            appDirectory: mac-arm64
+          - runner: macos-15-intel
+            arch: x64
+            appDirectory: mac
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
+      - name: Sign and notarize
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: L5WF4L253J
+        run: npm run package:mac -- ${{ matrix.arch }} --signed
+      - name: Verify signature, team, hardened runtime and notarization
+        env:
+          APP: outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | grep -F 'TeamIdentifier=L5WF4L253J'
+          codesign -dvv "$APP" 2>&1 | grep -F 'runtime'
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute --verbose=4 "$APP"
+      - name: Exercise signed app and bundled browser with synthetic stores
+        env:
+          DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app/Contents/MacOS/Shopify Notification Manager
+        run: npx tsx scripts/smoke-desktop.ts
+      - name: Notarize and staple final disk image
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          for image in outputs/desktop/*.dmg; do
+            xcrun notarytool submit "$image" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id L5WF4L253J --wait --output-format json > "$RUNNER_TEMP/notary-result.json"
+            node -e "const r=JSON.parse(require('fs').readFileSync(process.env.RUNNER_TEMP+'/notary-result.json','utf8'));if(r.status!=='Accepted')throw Error('Disk image was not accepted by Apple')"
+            xcrun stapler staple "$image"
+            xcrun stapler validate "$image"
+          done
+          shasum -a 256 outputs/desktop/*.dmg > outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-mac-${{ matrix.arch }}
+          path: |
+            outputs/desktop/*.dmg
+            outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 14
