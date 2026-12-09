@@ -15,15 +15,15 @@ export async function signingEnvironment(env=process.env){
   await writeFile(original,source,{mode:0o600});source.fill(0);
   const secretEnv={...env,IMPORT_PASSWORD:env.CSC_KEY_PASSWORD,EXPORT_PASSWORD:randomBytes(32).toString('base64url')};
   secretEnv.REPACK_INPUT_PASSWORD=secretEnv.EXPORT_PASSWORD;
-  const extracted=spawnSync('openssl',['pkcs12','-in',original,'-nocerts','-passin','env:IMPORT_PASSWORD','-passout','env:EXPORT_PASSWORD'],{env:secretEnv,maxBuffer:4*1024*1024});
+  const extracted=spawnSync('openssl',['pkcs12','-in',original,'-nocerts','-nodes','-passin','env:IMPORT_PASSWORD'],{env:secretEnv,maxBuffer:4*1024*1024});
   if(extracted.status!==0)throw Error('Unable to decode signing archive; no key material was logged.');
-  const pem=join(dir,'encrypted-key.pem'),cert=join(dir,'certificate.pem');
+  const cert=join(dir,'certificate.pem');
   const certificate=spawnSync('openssl',['pkcs12','-in',original,'-clcerts','-nokeys','-passin','env:IMPORT_PASSWORD'],{env:secretEnv,maxBuffer:4*1024*1024});
   if(certificate.status!==0)throw Error('Unable to extract signing certificate.');
   await writeFile(cert,certificate.stdout,{mode:0o600});
-  await writeFile(pem,extracted.stdout,{mode:0o600});
+
   let converted;
-  try{converted=spawnSync('openssl',['pkcs12','-export','-inkey',pem,'-in',cert,'-passin','env:REPACK_INPUT_PASSWORD','-out',compatible,'-passout','env:EXPORT_PASSWORD','-keypbe','PBE-SHA1-3DES','-certpbe','PBE-SHA1-3DES','-macalg','sha1'],{env:secretEnv,maxBuffer:4*1024*1024});}
+  try{converted=spawnSync('openssl',['pkcs12','-export','-inkey','/dev/stdin','-in',cert,'-out',compatible,'-passout','env:EXPORT_PASSWORD','-keypbe','PBE-SHA1-3DES','-certpbe','PBE-SHA1-3DES','-macalg','sha1'],{input:extracted.stdout,env:secretEnv,maxBuffer:4*1024*1024});}
   finally{extracted.stdout.fill(0);}
   if(converted.status!==0){
    const detail=converted.stderr?.toString()||'';
