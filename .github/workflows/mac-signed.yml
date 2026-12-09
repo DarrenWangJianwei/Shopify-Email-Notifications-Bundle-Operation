@@ -36,17 +36,23 @@ jobs:
           node --input-type=module <<'NODE'
           import {writeFileSync,rmSync} from 'node:fs';
           import {join} from 'node:path';
+          import {createHash} from 'node:crypto';
           import {spawnSync} from 'node:child_process';
           const encoded=(process.env.CERTIFICATE_BASE64||'').replace(/\s/g,'');
           if(!encoded||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('MAC_CERTIFICATE_BASE64 is not a base64 file. Recopy the P12 using the documented Mac command.');
           const bytes=Buffer.from(encoded,'base64');
           if(bytes.length<500||bytes[0]!==0x30)throw Error('MAC_CERTIFICATE_BASE64 does not decode to a binary certificate archive. Upload the encoded P12 contents, not its filename or PEM contents.');
+          console.log('Signing archive SHA256: '+createHash('sha256').update(bytes).digest('hex'));
+          console.log('Signing archive bytes: '+bytes.length);
           const path=join(process.env.RUNNER_TEMP,'signing-validation.p12');
           try {
             writeFileSync(path,bytes,{mode:0o600});
             const result=spawnSync('openssl',['pkcs12','-in',path,'-noout','-passin','env:CERTIFICATE_PASSWORD'],{encoding:'utf8'});
             if(result.status!==0){
               const detail=result.stderr||'';
+              // Only OpenSSL reason identifiers are logged, never raw diagnostic text or archive contents.
+              const reasons=[...detail.matchAll(/error:[0-9A-Fa-f]+:([^:\r\n]*):([^:\r\n]*):([^:\r\n]*)/g)].map(m=>m.slice(1).join(':'));
+              console.log('OpenSSL error reasons: '+(reasons.join('; ')||'not classified'));
               if(/mac verify error|mac verify failure|invalid password/i.test(detail))throw Error('P12_PASSWORD_MISMATCH: the saved GitHub password does not unlock this saved archive.');
               if(/unsupported|unknown cipher|unknown pbe/i.test(detail))throw Error('P12_ENCRYPTION_UNSUPPORTED: the archive encryption is incompatible with the runner OpenSSL.');
               if(/asn1|wrong tag|nested asn1|header too long|not enough data/i.test(detail))throw Error('P12_INVALID_STRUCTURE: decoded file is not a valid complete PKCS12 archive; re-encode the actual P12 file.');
