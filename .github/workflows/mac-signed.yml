@@ -28,6 +28,8 @@ jobs:
           node-version: '22'
           architecture: ${{ matrix.arch }}
           cache: npm
+      - name: Test archive conversion with a disposable certificate
+        run: node scripts/check-mac-signing.mjs
       - name: Validate signing archive without printing its contents
         env:
           CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}

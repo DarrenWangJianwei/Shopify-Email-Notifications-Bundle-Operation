@@ -19,9 +19,13 @@ export async function signingEnvironment(env=process.env){
   const pem=join(dir,'encrypted.pem');
   await writeFile(pem,extracted.stdout,{mode:0o600});
   let converted;
-  try{converted=spawnSync('openssl',['pkcs12','-export','-in',pem,'-passin','env:EXPORT_PASSWORD','-out',compatible,'-passout','env:EXPORT_PASSWORD','-keypbe','PBE-SHA1-3DES','-certpbe','PBE-SHA1-3DES','-macalg','sha1'],{env:secretEnv,maxBuffer:4*1024*1024});}
+  try{converted=spawnSync('openssl',['pkcs12','-export','-inkey',pem,'-in',pem,'-passin','env:EXPORT_PASSWORD','-out',compatible,'-passout','env:EXPORT_PASSWORD','-keypbe','PBE-SHA1-3DES','-certpbe','PBE-SHA1-3DES','-macalg','sha1'],{env:secretEnv,maxBuffer:4*1024*1024});}
   finally{extracted.stdout.fill(0);}
-  if(converted.status!==0)throw Error('Unable to prepare Keychain-compatible signing archive.');
+  if(converted.status!==0){
+   const detail=converted.stderr?.toString()||'';
+   const reasons=[...detail.matchAll(/error:[0-9A-Fa-f]+:([^:\r\n]*):([^:\r\n]*):([^:\r\n]*)/g)].map(m=>m.slice(1).join(':'));
+   throw Error('Keychain archive conversion failed. OpenSSL reasons: '+(reasons.join('; ')||'certificate/private-key input could not be read'));
+  }
   await rm(original);
   return {env:{...env,CSC_LINK:compatible,CSC_KEY_PASSWORD:secretEnv.EXPORT_PASSWORD},cleanup:()=>rm(dir,{recursive:true,force:true})};
  }catch(error){await rm(dir,{recursive:true,force:true});throw error;}
