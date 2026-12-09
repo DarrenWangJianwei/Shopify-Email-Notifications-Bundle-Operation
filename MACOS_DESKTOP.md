@@ -73,3 +73,15 @@ After adding all four secrets, trigger the signed workflow on the reviewed `feat
 The signed workflow uploads `signed-mac-arm64` and `signed-mac-x64` artifacts after verification. It does not publish a release or alter website links. Test installation on a clean Mac, then publish a new reviewed version and checksums before updating the public downloads. Do not overwrite the old release's installers in place.
 
 Local signed build (maintainer): set `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` privately, then run `npm run package:mac -- arm64 --signed` (or native `x64`). Without `--signed`, the existing ad-hoc pilot behavior is preserved. A signed build fails early if a required credential is absent.
+
+## Verified Developer ID builds — December 9, 2026
+
+[Signed build run 48414362561](https://github.com/DarrenWangJianwei/Shopify-Email-Notifications-Bundle-Operation/actions/runs/48414362561) completed successfully for both native architectures from commit `d44e481087527ff4c704d13162f0ea72d7dcb997` (tag `signed-mac-v1.7.1-test15`). Installer/app metadata remains version **1.7.0**; the test tag is not a new app release version.
+
+Both jobs passed the archive conversion regression check, exact certificate/password validation, both TypeScript checks, all 22 app tests, Developer ID Application signing with Team ID `L5WF4L253J`, hardened runtime, Apple app notarization, ticket validation, Gatekeeper assessment, packaged synthetic-store/browser checks, and final DMG notarization/stapling. No live Shopify stores were used.
+
+The native macOS checks validate signing/notarization and fixture behavior. A fresh download/install on the recipient's Mac is still the next pilot check. Existing public release assets and website links have not been changed.
+
+Artifacts `signed-mac-arm64` and `signed-mac-x64` contain the DMGs and SHA256 files; Actions artifact retention ends December 23, 2026. Local copies are under ignored `outputs/desktop/mac-signed/`, separate from the old ad-hoc installers.
+
+The original uploaded P12 now matches the locally verified archive (3251 bytes, SHA256 `87c6541ca6802ea44ed5feb10cccc375c92b4b61fe8be0853acf0f5ccc2c51d6`). The runner converts the validated P12 into a temporary Keychain-compatible container with a fresh import password. Private key bytes pass between processes in memory and are erased from the extracted buffer; no plaintext private-key file is written. Temporary files are removed when packaging exits. Homebrew OpenSSL is used consistently on both runners.
