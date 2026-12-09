@@ -33,6 +33,27 @@ jobs:
       - run: npm run check
       - run: npm run check:desktop
       - run: npm test
+      - name: Validate signing archive without printing its contents
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {writeFileSync,rmSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {spawnSync} from 'node:child_process';
+          const encoded=(process.env.CERTIFICATE_BASE64||'').replace(/\s/g,'');
+          if(!encoded||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('MAC_CERTIFICATE_BASE64 is not a base64 file. Recopy the P12 using the documented Mac command.');
+          const bytes=Buffer.from(encoded,'base64');
+          if(bytes.length<500||bytes[0]!==0x30)throw Error('MAC_CERTIFICATE_BASE64 does not decode to a binary certificate archive. Upload the encoded P12 contents, not its filename or PEM contents.');
+          const path=join(process.env.RUNNER_TEMP,'signing-validation.p12');
+          try {
+            writeFileSync(path,bytes,{mode:0o600});
+            const result=spawnSync('openssl',['pkcs12','-in',path,'-noout','-passin','env:CERTIFICATE_PASSWORD'],{encoding:'utf8'});
+            if(result.status!==0)throw Error('P12 validation failed: the archive is malformed, uses unsupported encryption, or MAC_CERTIFICATE_PASSWORD is not its Export Password. No credential contents were printed.');
+            console.log('P12 archive decoded and password verified successfully.');
+          } finally {rmSync(path,{force:true});}
+          NODE
       - name: Sign and notarize
         env:
           CSC_LINK: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
