@@ -1,0 +1,28 @@
+import {spawnSync} from 'node:child_process';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomBytes} from 'node:crypto';
+
+// Convert only the import container. The signing identity and key are unchanged.
+// Keep extracted key material in process memory, never in logs or plaintext files. Temporary PEM keys remain encrypted.
+export async function signingEnvironment(env=process.env){
+ const dir=await mkdtemp(join(tmpdir(),'notification-signing-'));
+ try{
+  let source;
+  try{source=await readFile(env.CSC_LINK);}catch(error){if(error.code!=='ENOENT'&&error.code!=='ENAMETOOLONG')throw error;source=Buffer.from(env.CSC_LINK.replace(/\s/g,''),'base64');}
+  const original=join(dir,'original.p12'),compatible=join(dir,'compatible.p12');
+  await writeFile(original,source,{mode:0o600});source.fill(0);
+  const secretEnv={...env,IMPORT_PASSWORD:env.CSC_KEY_PASSWORD,EXPORT_PASSWORD:randomBytes(32).toString('base64url')};
+  const extracted=spawnSync('openssl',['pkcs12','-in',original,'-passin','env:IMPORT_PASSWORD','-passout','env:EXPORT_PASSWORD'],{env:secretEnv,maxBuffer:4*1024*1024});
+  if(extracted.status!==0)throw Error('Unable to decode signing archive; no key material was logged.');
+  const pem=join(dir,'encrypted.pem');
+  await writeFile(pem,extracted.stdout,{mode:0o600});
+  let converted;
+  try{converted=spawnSync('openssl',['pkcs12','-export','-in',pem,'-passin','env:EXPORT_PASSWORD','-out',compatible,'-passout','env:EXPORT_PASSWORD','-keypbe','PBE-SHA1-3DES','-certpbe','PBE-SHA1-3DES','-macalg','sha1'],{env:secretEnv,maxBuffer:4*1024*1024});}
+  finally{extracted.stdout.fill(0);}
+  if(converted.status!==0)throw Error('Unable to prepare Keychain-compatible signing archive.');
+  await rm(original);
+  return {env:{...env,CSC_LINK:compatible,CSC_KEY_PASSWORD:secretEnv.EXPORT_PASSWORD},cleanup:()=>rm(dir,{recursive:true,force:true})};
+ }catch(error){await rm(dir,{recursive:true,force:true});throw error;}
+}

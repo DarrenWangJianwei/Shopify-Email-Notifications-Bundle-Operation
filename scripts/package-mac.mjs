@@ -11,6 +11,9 @@ const binaryArch=spawnSync('lipo',['-archs',chromium.executablePath()],{encoding
 if(binaryArch.status!==0||!binaryArch.stdout.split(/\s+/).includes(arch==='x64'?'x86_64':'arm64'))throw Error('Installed Chromium does not match the target Mac architecture. Reinstall it with native Node.');
 await import('./prepare-browser.mjs');
 await import('./build-desktop.mjs');
-const result=spawnSync(process.execPath,[resolve('node_modules/electron-builder/cli.js'),'--mac','dmg',`--${arch}`,'--publish','never',...(signed?['--config','electron-builder.signed.cjs']:[])],{stdio:'inherit',env:{...process.env,CSC_IDENTITY_AUTO_DISCOVERY:signed?'true':'false'}});
-if(result.error)throw result.error;
-process.exitCode=result.status??1;
+const prepared=signed?await (await import('./mac-signing.mjs')).signingEnvironment():undefined;
+try{
+ const result=spawnSync(process.execPath,[resolve('node_modules/electron-builder/cli.js'),'--mac','dmg',`--${arch}`,'--publish','never',...(signed?['--config','electron-builder.signed.cjs']:[])],{stdio:'inherit',env:{...(prepared?.env??process.env),CSC_IDENTITY_AUTO_DISCOVERY:signed?'true':'false'}});
+ if(result.error)throw result.error;
+ process.exitCode=result.status??1;
+}finally{await prepared?.cleanup();}
