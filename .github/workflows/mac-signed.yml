@@ -28,11 +28,6 @@ jobs:
           node-version: '22'
           architecture: ${{ matrix.arch }}
           cache: npm
-      - run: npm ci
-      - run: npx playwright install chromium
-      - run: npm run check
-      - run: npm run check:desktop
-      - run: npm test
       - name: Validate signing archive without printing its contents
         env:
           CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
@@ -50,10 +45,22 @@ jobs:
           try {
             writeFileSync(path,bytes,{mode:0o600});
             const result=spawnSync('openssl',['pkcs12','-in',path,'-noout','-passin','env:CERTIFICATE_PASSWORD'],{encoding:'utf8'});
-            if(result.status!==0)throw Error('P12 validation failed: the archive is malformed, uses unsupported encryption, or MAC_CERTIFICATE_PASSWORD is not its Export Password. No credential contents were printed.');
+            if(result.status!==0){
+              const detail=result.stderr||'';
+              if(/mac verify error|mac verify failure|invalid password/i.test(detail))throw Error('P12_PASSWORD_MISMATCH: the saved GitHub password does not unlock this saved archive.');
+              if(/unsupported|unknown cipher|unknown pbe/i.test(detail))throw Error('P12_ENCRYPTION_UNSUPPORTED: the archive encryption is incompatible with the runner OpenSSL.');
+              if(/asn1|wrong tag|nested asn1|header too long|not enough data/i.test(detail))throw Error('P12_INVALID_STRUCTURE: decoded file is not a valid complete PKCS12 archive; re-encode the actual P12 file.');
+              if(/bad decrypt|cipherfinal/i.test(detail))throw Error('P12_DECRYPT_FAILED: encrypted archive cannot be decrypted with the configured password.');
+              throw Error('P12_OTHER_VALIDATION_ERROR: archive validation failed; no credential contents were printed.');
+            }
             console.log('P12 archive decoded and password verified successfully.');
           } finally {rmSync(path,{force:true});}
           NODE
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
       - name: Sign and notarize
         env:
           CSC_LINK: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
