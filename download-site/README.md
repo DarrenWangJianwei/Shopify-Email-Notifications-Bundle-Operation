@@ -29,7 +29,7 @@ Do not announce the website until that workflow succeeds and all three download 
 
 ## Release a new app version
 
-Build and test the new installers, publish a new versioned release with checksums, then update the three download URLs, version labels and approximate sizes in `public/index.html`. Keep old releases available. Installer binaries never belong in Git. The current Windows build is unsigned and the Mac builds are ad-hoc signed, not Developer ID signed or notarized; the page states their pilot status.
+Build and test the new installers, publish a new versioned release with checksums, then update the three download URLs, version labels and approximate sizes in `public/index.html`. Keep old releases available. Installer binaries never belong in Git. The current Windows build is unsigned. Mac downloads use Developer ID signed and Apple-notarized installers from `desktop-v1.7.0-notarized-mac`; the original ad-hoc pilot release is preserved.
 
 ## Public scope
 
@@ -38,3 +38,7 @@ Only `/`, `/style.css`, `/stores.png` and `/health` are served. GET and HEAD are
 ## If Railway reports missing Electron libraries
 
 An error mentioning `/app/node_modules/electron/dist/electron` means the service is running the desktop application. Do not install GUI libraries on this download service. Confirm branch `feature/railway`, use one matched Root Directory / Config File pair above, remove inherited desktop commands and redeploy the latest commit. Website logs should say `Public download website listening on <port>`. No Electron, Chromium, VNC or Shopify login is needed by this service.
+
+## Notarized Mac downloads
+
+The website uses permanent release `desktop-v1.7.0-notarized-mac` for Mac and the existing `desktop-v1.7.0` release for Windows. `.github/workflows/publish-notarized-mac.yml` publishes only the verified artifacts from successful signing run 48414362561, with pinned source commit and SHA-256 checks. App version remains 1.7.0. Release downloads do not depend on Actions artifact retention.
