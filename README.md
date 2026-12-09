@@ -4,9 +4,9 @@ Desktop application for updating approved native Shopify notification subjects a
 
 ## Desktop application
 
-Installers and checksums are available from the [1.7.0 pilot release](https://github.com/DarrenWangJianwei/Shopify-Email-Notifications-Bundle-Operation/releases/tag/desktop-v1.7.0). See [Windows setup](WINDOWS_DESKTOP.md) and [Mac setup](MACOS_DESKTOP.md). Users do not need code, Node.js or a hosting account. Shopify login, templates, settings and backups stay on their computer.
+Installers and checksums are available from the [1.7.1 pilot release](https://github.com/DarrenWangJianwei/Shopify-Email-Notifications-Bundle-Operation/releases/tag/desktop-v1.7.1). See [Windows setup](WINDOWS_DESKTOP.md) and [Mac setup](MACOS_DESKTOP.md). Users do not need code, Node.js or a hosting account. Shopify login, templates, settings and backups stay on their computer.
 
-The app contains 62 available notification entries: 54 Customer, 7 Staff and 1 Fulfillment request. New change request is unavailable. It retains route/title guards, complete CodeMirror reads/writes, backups before edits, serial execution and explicit opt-in for updates. Persisted post-save verification is skipped by default; review pilot results in Shopify. Windows builds are unsigned; Mac builds are ad-hoc signed and not Apple notarized.
+The app contains 62 available notification entries: 54 Customer, 7 Staff and 1 Fulfillment request. New change request is unavailable. It retains route/title guards, complete CodeMirror reads/writes, backups before edits, serial execution and explicit opt-in for updates. Persisted post-save verification is skipped by default; review pilot results in Shopify. Windows builds are unsigned; current Mac installers are Developer ID signed and Apple notarized.
 
 For development: `npm ci`, `npx playwright install chromium`, `npm run check`, `npm run check:desktop`, `npm test`, `npm run desktop`. Package with `npm run package:win` or the Mac build instructions.
 

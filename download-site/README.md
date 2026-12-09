@@ -39,6 +39,11 @@ Only `/`, `/style.css`, `/stores.png` and `/health` are served. GET and HEAD are
 
 An error mentioning `/app/node_modules/electron/dist/electron` means the service is running the desktop application. Do not install GUI libraries on this download service. Confirm branch `feature/railway`, use one matched Root Directory / Config File pair above, remove inherited desktop commands and redeploy the latest commit. Website logs should say `Public download website listening on <port>`. No Electron, Chromium, VNC or Shopify login is needed by this service.
 
-## Notarized Mac downloads
+## Previous 1.7.0 notarized Mac downloads
 
 The website uses permanent release `desktop-v1.7.0-notarized-mac` for Mac and the existing `desktop-v1.7.0` release for Windows. `.github/workflows/publish-notarized-mac.yml` publishes only the verified artifacts from successful signing run 48414362561, with pinned source commit and SHA-256 checks. App version remains 1.7.0. Release downloads do not depend on Actions artifact retention.
+
+
+## Version 1.7.1 downloads
+
+All three platform downloads use permanent release `desktop-v1.7.1`. The signed Mac workflow now also builds/checks Windows and publishes a new release only after all native packaged app checks succeed. Source run: 48421844606. This release fixes the template body-file selection deadlock and preserves unsaved subjects/selections during file import. Older releases remain available.

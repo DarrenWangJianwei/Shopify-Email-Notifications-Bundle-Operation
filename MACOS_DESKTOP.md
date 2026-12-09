@@ -85,3 +85,9 @@ The native macOS checks validate signing/notarization and fixture behavior. A fr
 Artifacts `signed-mac-arm64` and `signed-mac-x64` contain the DMGs and SHA256 files; Actions artifact retention ends December 23, 2026. Local copies are under ignored `outputs/desktop/mac-signed/`, separate from the old ad-hoc installers.
 
 The original uploaded P12 now matches the locally verified archive (3251 bytes, SHA256 `87c6541ca6802ea44ed5feb10cccc375c92b4b61fe8be0853acf0f5ccc2c51d6`). The runner converts the validated P12 into a temporary Keychain-compatible container with a fresh import password. Private key bytes pass between processes in memory and are erased from the extracted buffer; no plaintext private-key file is written. Temporary files are removed when packaging exits. Homebrew OpenSSL is used consistently on both runners.
+
+## Version 1.7.1 — template body import fix
+
+[Release 1.7.1](https://github.com/DarrenWangJianwei/Shopify-Email-Notifications-Bundle-Operation/releases/tag/desktop-v1.7.1) fixes the Save templates / Choose body file deadlock. Choose a body file with unsaved template subjects/selections; those drafts remain intact after import, cancellation and invalid file errors. Template edits clear update approval, and incomplete drafts can be saved without enabling Shopify updates. Complete source and review requirements still apply before writes. Store changes must still be saved on step 1.
+
+Close the app before installing the new version over the existing app. Its settings/backups use the same application-data location. Native Windows, Apple Silicon and Intel packaged builds passed the existing app/browser smoke check plus the new file-import regression check in run 48421844606; no live Shopify access was used. Mac installers are Developer ID signed and Apple notarized. Windows remains unsigned.

@@ -53,3 +53,10 @@ The installer is written to `outputs/desktop/Shopify-Notification-Manager-Setup-
 This pilot has no automatic updater. Organization signing, publisher identity and icon, clean-machine standard-user validation and dependency security review remain release work. Previously reported advisories in Zod 3 and packaging dependencies remain documented; the runtime major version was retained for compatibility. Recalibrate UI selectors after Shopify changes. Use the workflow only within your organization's authorized Shopify access and applicable agreements.
 
 Version 1.7.0 fixes bundled-browser initialization before Playwright loads. The Windows installer is `Shopify-Notification-Manager-Setup-1.7.0.exe`; MacBook builds and verified native test results are described in [MACOS_DESKTOP.md](MACOS_DESKTOP.md).
+
+
+## Version 1.7.1 — template body import fix
+
+[Release 1.7.1](https://github.com/DarrenWangJianwei/Shopify-Email-Notifications-Bundle-Operation/releases/tag/desktop-v1.7.1) fixes the Save templates / Choose body file deadlock. Choose a body file with unsaved template subjects/selections; those drafts remain intact after import, cancellation and invalid file errors. Template edits clear update approval, and incomplete drafts can be saved without enabling Shopify updates. Complete source and review requirements still apply before writes. Store changes must still be saved on step 1.
+
+Close the app before installing the new version over the existing app. Its settings/backups use the same application-data location. Native Windows, Apple Silicon and Intel packaged builds passed the existing app/browser smoke check plus the new file-import regression check in run 48421844606; no live Shopify access was used. Mac installers are Developer ID signed and Apple notarized. Windows remains unsigned.
