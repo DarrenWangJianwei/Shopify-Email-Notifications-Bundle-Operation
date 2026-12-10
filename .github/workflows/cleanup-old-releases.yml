@@ -1,0 +1,36 @@
+name: Remove superseded 1.7.0 test releases
+on:
+  workflow_dispatch:
+  push:
+    tags: ['cleanup-test-releases-*']
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify current downloads and remove only the two approved releases
+        run: |
+          gh api "repos/$GH_REPO/releases/tags/desktop-v1.7.1" > current.json
+          curl --fail --silent --show-error --location 'https://fearless-light-production-8b3bac06.up.railway.app/?cleanup-check=1.7.1' > website.html
+          node <<'NODE'
+          const fs=require('fs'),r=require('./current.json'),html=fs.readFileSync('website.html','utf8');
+          const expected=['Shopify-Notification-Manager-Setup-1.7.1.exe','Shopify-Notification-Manager-1.7.1-mac-arm64.dmg','Shopify-Notification-Manager-1.7.1-mac-x64.dmg','SHA256SUMS.txt'];
+          if(r.id!==475924562||r.tag_name!=='desktop-v1.7.1'||!expected.every(name=>r.assets.some(a=>a.name===name&&a.size>0)))throw Error('Current release is not complete');
+          if((html.match(/releases\/download\/desktop-v1.7.1\//g)||[]).length!==3||html.includes('releases/download/desktop-v1.7.0'))throw Error('Website still needs older releases');
+          NODE
+          for entry in '473336643 desktop-v1.7.0' '475898859 desktop-v1.7.0-notarized-mac'; do
+            read -r id tag <<< "$entry"
+            gh api "repos/$GH_REPO/releases/$id" > old.json
+            EXPECTED_ID="$id" EXPECTED_TAG="$tag" node -e "const r=require('./old.json');if(String(r.id)!==process.env.EXPECTED_ID||r.tag_name!==process.env.EXPECTED_TAG)throw Error('Unexpected release');"
+          done
+          # DELETE a release removes its assets, not the Git tag or source commits.
+          gh api --method DELETE "repos/$GH_REPO/releases/473336643"
+          gh api --method DELETE "repos/$GH_REPO/releases/475898859"
+          gh api "repos/$GH_REPO/releases/tags/desktop-v1.7.1" --jq '{tag: .tag_name, assets: [.assets[].name]}'
+          gh api "repos/$GH_REPO/git/ref/tags/desktop-v1.7.0" --jq .ref
+          gh api "repos/$GH_REPO/git/ref/tags/desktop-v1.7.0-notarized-mac" --jq .ref

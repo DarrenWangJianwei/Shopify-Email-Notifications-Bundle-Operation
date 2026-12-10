@@ -1,0 +1,183 @@
+name: Build signed and notarized Mac installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['signed-mac-v*', 'desktop-release-v*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            appDirectory: mac-arm64
+          - runner: macos-15-intel
+            arch: x64
+            appDirectory: mac
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - name: Use consistent OpenSSL implementation
+        run: |
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - name: Test archive conversion with a disposable certificate
+        run: node scripts/check-mac-signing.mjs
+      - name: Validate signing archive without printing its contents
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {writeFileSync,rmSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {spawnSync} from 'node:child_process';
+          const encoded=(process.env.CERTIFICATE_BASE64||'').replace(/\s/g,'');
+          if(!encoded||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('MAC_CERTIFICATE_BASE64 is not a base64 file. Recopy the P12 using the documented Mac command.');
+          const bytes=Buffer.from(encoded,'base64');
+          if(bytes.length<500||bytes[0]!==0x30)throw Error('MAC_CERTIFICATE_BASE64 does not decode to a binary certificate archive. Upload the encoded P12 contents, not its filename or PEM contents.');
+          console.log('Signing archive SHA256: '+createHash('sha256').update(bytes).digest('hex'));
+          console.log('Signing archive bytes: '+bytes.length);
+          const path=join(process.env.RUNNER_TEMP,'signing-validation.p12');
+          try {
+            writeFileSync(path,bytes,{mode:0o600});
+            const result=spawnSync('openssl',['pkcs12','-in',path,'-noout','-passin','env:CERTIFICATE_PASSWORD'],{encoding:'utf8'});
+            if(result.status!==0){
+              const detail=result.stderr||'';
+              // Only OpenSSL reason identifiers are logged, never raw diagnostic text or archive contents.
+              const reasons=[...detail.matchAll(/error:[0-9A-Fa-f]+:([^:\r\n]*):([^:\r\n]*):([^:\r\n]*)/g)].map(m=>m.slice(1).join(':'));
+              console.log('OpenSSL error reasons: '+(reasons.join('; ')||'not classified'));
+              if(/mac verify error|mac verify failure|invalid password/i.test(detail))throw Error('P12_PASSWORD_MISMATCH: the saved GitHub password does not unlock this saved archive.');
+              if(/unsupported|unknown cipher|unknown pbe/i.test(detail))throw Error('P12_ENCRYPTION_UNSUPPORTED: the archive encryption is incompatible with the runner OpenSSL.');
+              if(/asn1|wrong tag|nested asn1|header too long|not enough data/i.test(detail))throw Error('P12_INVALID_STRUCTURE: decoded file is not a valid complete PKCS12 archive; re-encode the actual P12 file.');
+              if(/bad decrypt|cipherfinal/i.test(detail))throw Error('P12_DECRYPT_FAILED: encrypted archive cannot be decrypted with the configured password.');
+              throw Error('P12_OTHER_VALIDATION_ERROR: archive validation failed; no credential contents were printed.');
+            }
+            console.log('P12 archive decoded and password verified successfully.');
+          } finally {rmSync(path,{force:true});}
+          NODE
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
+      - name: Sign and notarize
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: L5WF4L253J
+        run: npm run package:mac -- ${{ matrix.arch }} --signed
+      - name: Verify signature, team, hardened runtime and notarization
+        env:
+          APP: outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | grep -F 'TeamIdentifier=L5WF4L253J'
+          codesign -dvv "$APP" 2>&1 | grep -F 'runtime'
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute --verbose=4 "$APP"
+      - name: Exercise signed app and bundled browser with synthetic stores
+        env:
+          DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/${{ matrix.appDirectory }}/Shopify Notification Manager.app/Contents/MacOS/Shopify Notification Manager
+        run: |
+          npx tsx scripts/smoke-desktop.ts
+          npx tsx scripts/smoke-template-import.ts
+      - name: Notarize and staple final disk image
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          for image in outputs/desktop/*.dmg; do
+            xcrun notarytool submit "$image" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id L5WF4L253J --wait --output-format json > "$RUNNER_TEMP/notary-result.json"
+            node -e "const r=JSON.parse(require('fs').readFileSync(process.env.RUNNER_TEMP+'/notary-result.json','utf8'));if(r.status!=='Accepted')throw Error('Disk image was not accepted by Apple')"
+            xcrun stapler staple "$image"
+            xcrun stapler validate "$image"
+          done
+          shasum -a 256 outputs/desktop/*.dmg > outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-mac-${{ matrix.arch }}
+          path: |
+            outputs/desktop/*.dmg
+            outputs/desktop/SHA256SUMS-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    if: startsWith(github.ref, 'refs/tags/desktop-release-v')
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run check
+      - run: npm run check:desktop
+      - run: npm test
+      - run: npm run package:win
+      - name: Exercise packaged desktop and template import regression
+        env:
+          DESKTOP_SMOKE_EXE: ${{ github.workspace }}/outputs/desktop/win-unpacked/Shopify Notification Manager.exe
+        run: |
+          npx tsx scripts/smoke-desktop.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx tsx scripts/smoke-template-import.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer=Get-ChildItem outputs/desktop -Filter '*Setup-*.exe' | Select-Object -First 1
+          $hash=(Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          ($hash+'  '+$installer.Name) | Set-Content outputs/desktop/SHA256SUMS-windows.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            outputs/desktop/*Setup-*.exe
+            outputs/desktop/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 14
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/desktop-release-v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+      - name: Verify and publish tested installers
+        run: |
+          mkdir release
+          find downloaded -name '*.dmg' -exec cp {} release/ \;
+          find downloaded -name '*Setup-*.exe' -exec cp {} release/ \;
+          find downloaded -name 'SHA256SUMS*' -exec cat {} \; | awk '{n=$2;sub(/^.*\//,"",n);print $1 "  " n}' > release/SHA256SUMS.txt
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          test "$(find . -name '*.dmg' | wc -l)" -eq 2
+          test "$(find . -name '*.exe' | wc -l)" -eq 1
+          version=$(node -p "require('../package.json').version")
+          gh release create "desktop-v$version" ./*.dmg ./*.exe SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "Shopify Notification Manager $version — template import fix" --notes 'Fixes the Save templates / Choose body file deadlock. Body files can be chosen with unsaved template edits; subjects and selections survive imports and canceled/invalid file choices. Editing templates clears update approval; incomplete drafts remain editable and saves to Shopify still require complete approved templates. Mac installers are Developer ID signed and Apple notarized, including stapled app and DMG tickets. Windows remains unsigned. Native packaged regression and app/browser tests passed using synthetic stores only. Existing settings and local backups are preserved.'

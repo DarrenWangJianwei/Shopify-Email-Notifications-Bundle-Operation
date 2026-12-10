@@ -13,3 +13,10 @@ dist/
 desktop-dist/
 .desktop-browsers/
 outputs/desktop/
+
+# Private code-signing materials
+*.p12
+*.pfx
+*.key.pem
+*.p8
+AppleSigning/
