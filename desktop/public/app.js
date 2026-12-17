@@ -44,9 +44,9 @@ function paint(s,fields=false){current=s;if(!ids.length)buildTemplates(s.catalog
  for(const el of document.querySelectorAll('#targets input')){el.disabled=active;el.checked=targets.includes(el.value);}
  $('selectAll').disabled=active;$('selectNone').disabled=active;
  const ready=!active&&!dirtyStores&&!dirtyTemplates&&targets.length>0;
- $('login').disabled=!ready||targets.length!==1;$('read').disabled=!ready||!s.hasSession;$('update').disabled=!ready||!s.hasSession||!s.settings.validated||!s.settings.allowUpdates||op.blocked;
+ $('login').disabled=!ready;$('read').disabled=!ready||!s.hasSession;$('update').disabled=!ready||!s.hasSession||!s.settings.validated||!s.settings.allowUpdates||op.blocked;
  $('save-login').disabled=busy||!login;$('cancel-login').disabled=busy||!login;$('stop').disabled=busy||!op.busy||login;
- $('session').textContent=s.hasSession?'Shopify login is saved locally. Login again if it expires.':'No Shopify login saved. Select one store and log in first.';
+ $('session').textContent=s.hasSession?'Shopify login is saved locally. Login again if it expires.':'No Shopify login saved. Select at least one store and log in first.';
  $('operation').textContent=op.message;$('run-status').textContent=dirtyStores||dirtyTemplates?'Save your changes in Stores Configuration and Email templates before starting an action.':op.message;paintMonitor(op);$('review').hidden=!op.blocked;$('acknowledge').disabled=active;
  $('history').replaceChildren();const jobs=[...(op.current?[op.current]:[]),...op.history];if(!jobs.length)$('history').textContent='No jobs yet.';
  for(const job of jobs.slice(0,20)){const box=document.createElement('article');box.className='job';const heading=document.createElement('strong');heading.textContent=`${job.type==='read'?'Read':'Update'} · ${job.state} · ${new Date(job.started).toLocaleString()}`;box.append(heading);const count=document.createElement('p');count.className='hint';count.textContent=`${job.results.length} of ${job.stores.length} stores processed`;box.append(count);for(const result of job.results){const line=document.createElement('p');line.textContent=`${result.store}: ${result.message}${result.run?' (local run '+result.run+')':''}`;box.append(line);}$('history').append(box);}

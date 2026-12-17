@@ -45,13 +45,13 @@ try{
  });
  const fixtureConfig=async()=>{const path=resolve(root,'config/local.json'),c=JSON.parse(await readFile(path,'utf8'));c.adapter.bodyType='textarea';c.adapter.body='#body';await writeFile(path,JSON.stringify(c));};
  await fixtureConfig();
- await page.locator('#targets input[value="synthetic-a"]').check();await page.locator('#login').click();await page.locator('#save-login').waitFor({state:'visible'});
+ await page.locator('#selectAll').click();await page.locator('#login').click();await page.locator('#save-login').waitFor({state:'visible'});
  for(let i=0;i<100;i++){if((await invoke('status')).operation.phase==='login')break;await page.waitForTimeout(100);}
  await page.locator('#save-login').click();
  for(let i=0;i<100;i++){const s=await invoke('status');if(s.hasSession&&!s.operation.busy)break;await page.waitForTimeout(100);}
  assert.equal((await invoke('status')).hasSession,true);
  const encrypted=await readFile(resolve(root,'.private/desktop-session.bin'));assert.ok(!encrypted.toString().includes('"cookies"'));assert.equal((await readdir(resolve(root,'.private'))).includes('session.json'),false);
- await page.locator('#selectAll').click();await page.locator('#read').click();await page.locator('#monitor-page').waitFor({state:'visible'});assert.equal(await page.locator('#step-4').getAttribute('aria-current'),'step');assert.equal(await page.locator('#run-page').isVisible(),false);await page.getByText('1 of 2 stores completed',{exact:true}).waitFor({timeout:25000});assert.equal(await page.locator('#process-bar').evaluate((el:any)=>el.value),50);await page.screenshot({path:resolve('work','progress-running.png'),fullPage:true});
+ assert.equal(await page.locator('#targets input:checked').count(),2);await page.locator('#read').click();await page.locator('#monitor-page').waitFor({state:'visible'});assert.equal(await page.locator('#step-4').getAttribute('aria-current'),'step');assert.equal(await page.locator('#run-page').isVisible(),false);await page.getByText('1 of 2 stores completed',{exact:true}).waitFor({timeout:25000});assert.equal(await page.locator('#process-bar').evaluate((el:any)=>el.value),50);await page.screenshot({path:resolve('work','progress-running.png'),fullPage:true});
  for(let i=0;i<200;i++){const s=await invoke('status');if(!s.operation.busy&&s.operation.history.length)break;await page.waitForTimeout(100);}
  let state=await invoke('status');assert.equal(state.operation.history[0].state,'completed');assert.equal(state.operation.history[0].results.length,2);
  await mkdir(resolve(root,'templates'),{recursive:true});await writeFile(resolve(root,'templates/order-confirmation.subject.txt'),'New {{name}} subject');await writeFile(resolve(root,'templates/order-confirmation.liquid'),'New body {{ order.name }}\n');

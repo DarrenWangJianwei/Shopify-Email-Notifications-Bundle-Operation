@@ -22,10 +22,11 @@ test('standalone controller runs selected stores serially, stops between stores,
  const root=await mkdtemp(resolve(tmpdir(),'desktop-controller-')),actions:string[]=[];let protectedCount=0;
  try{
   const c=await DesktopController.create(root,{before:async()=>{},betweenStores:async()=>{},after:async()=>{protectedCount++;}},async()=>fake(actions));
-  await assert.rejects(c.login(settings,['store-a','store-b']),/exactly one/);
+  await assert.rejects(c.login(settings,[]),/at least one store/);
+  await assert.rejects(c.login(settings,['store-a','unknown']),/configuration/);
   await assert.rejects(c.start('read',settings,['other-store']),/configuration/);
-  await c.login(settings,['store-a']);assert.equal(c.status().phase,'login');await assert.rejects(c.start('read',settings,['store-a']),/current operation/);await c.saveLogin();assert.equal(c.busy,false);
-  await c.start('read',settings,settings.stores);await idle(c);assert.deepEqual(actions,['login:store-a','read:store-a','read:store-b']);assert.equal(c.status().history[0].results.length,2);
+  await c.login(settings,['store-b','store-a']);assert.equal(c.status().phase,'login');await assert.rejects(c.start('read',settings,['store-a']),/current operation/);await c.saveLogin();assert.equal(c.busy,false);
+  await c.start('read',settings,settings.stores);await idle(c);assert.deepEqual(actions,['login:store-b','read:store-a','read:store-b']);assert.equal(c.status().history[0].results.length,2);
   await c.start('update',settings,settings.stores);c.stopAfterCurrent();await idle(c);assert.equal(actions.filter(a=>a==='update:store-b').length,0);assert.equal(c.status().history[0].state,'stopped');assert.ok(protectedCount>=3);
   const failing=await DesktopController.create(root,{before:async()=>{},betweenStores:async()=>{},after:async()=>{}},async()=>fake(actions,true));
   await failing.start('update',settings,settings.stores);await idle(failing);assert.equal(failing.status().blocked,true);assert.equal(failing.status().history[0].results.length,1);
